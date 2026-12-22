@@ -1,4 +1,5 @@
 import { convertFileSrc, invoke, isTauri } from '@tauri-apps/api/core';
+import { deepClone } from '../utils/clone';
 import type { CustomNodeTemplate, ImageBlock, ImportedMarkdownFile, ProjectData, SnapshotMeta } from '../types/schema';
 
 interface SaveAssetResponse {
@@ -15,7 +16,7 @@ const LOCAL_STORAGE_KEY = 'game_design_canvas_project_v1';
 const LOCAL_TEMPLATES_KEY = 'game_canvas_custom_templates_v1';
 
 function stripEmbeddedDataUrlsForDisk(project: ProjectData): ProjectData {
-  const cloned = JSON.parse(JSON.stringify(project)) as ProjectData;
+  const cloned = deepClone(project);
   cloned.canvases.forEach(canvas => {
     canvas.nodes.forEach(node => {
       node.data.blocks = node.data.blocks.map(block => {

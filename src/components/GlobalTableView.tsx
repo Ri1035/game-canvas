@@ -181,7 +181,7 @@ export const GlobalTableView: React.FC<GlobalTableViewProps> = ({
                 <th className="w-10 px-3 py-2.5 border-b border-slate-200 dark:border-slate-800">
                   <input type="checkbox" onChange={toggleAllVisible} checked={rows.some(r => !r.isPortal) && rows.filter(r => !r.isPortal).every(r => selectedKeys.has(r.key))} />
                 </th>
-                <th className="px-3 py-2.5 border-b border-slate-200 dark:border-slate-800 w-24 whitespace-nowrap">短 ID</th>
+                <th className="px-3 py-2.5 border-b border-slate-200 dark:border-slate-800 w-32 whitespace-nowrap">短 ID</th>
                 <th className="px-3 py-2.5 border-b border-slate-200 dark:border-slate-800 min-w-[240px]">节点标题</th>
                 <th className="px-3 py-2.5 border-b border-slate-200 dark:border-slate-800 w-44 whitespace-nowrap">类型</th>
                 <th className="px-3 py-2.5 border-b border-slate-200 dark:border-slate-800 w-28 whitespace-nowrap">开发状态</th>
@@ -213,7 +213,7 @@ export const GlobalTableView: React.FC<GlobalTableViewProps> = ({
                         onChange={() => toggleSelect(row.key)}
                       />
                     </td>
-                    <td className="px-3 py-2 font-mono font-bold" style={{ color: typeMeta.color }}>
+                    <td className="px-3 py-2 font-mono font-bold whitespace-nowrap" style={{ color: typeMeta.color }}>
                       {row.shortId}
                     </td>
                     <td className="px-3 py-2">

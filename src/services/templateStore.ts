@@ -1,3 +1,4 @@
+import { deepClone } from '../utils/clone';
 import type { CustomNodeTemplate, GameNode } from '../types/schema';
 
 const uid = () => Math.random().toString(36).slice(2, 9);
@@ -10,7 +11,7 @@ export function buildCustomTemplateFromNode(node: GameNode, name: string): Custo
   const cleanName = name.trim() || node.data.title;
   const portableBlocks = node.data.blocks
     .filter(b => b.kind !== 'image')
-    .map(b => JSON.parse(JSON.stringify(b)));
+    .map(b => deepClone(b));
 
   return {
     id: `ctpl_${uid()}`,

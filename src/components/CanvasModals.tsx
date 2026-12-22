@@ -192,7 +192,7 @@ export const ImportMarkdownModal: React.FC<ImportMarkdownModalProps> = ({
         <div>
           <h3 className="text-sm font-bold">从 Markdown 反向同步回画布</h3>
           <p className="text-[11px] text-slate-400 mt-0.5">
-            解析 <code className="font-mono">&lt;!-- node:ID --&gt;</code> 锚点；自动跳过代理指针段落，保留坐标、端口与全部图片块。
+            优先解析 <code className="font-mono">&lt;!-- node:ID --&gt;</code> 锚点（保留坐标、端口与图片）；未检测到锚点时自动按 <code className="font-mono">##</code> 标题拆卡导入。
           </p>
         </div>
         <button type="button" onClick={onClose} className="p-1.5 rounded hover:bg-slate-200 dark:hover:bg-slate-800">
@@ -225,6 +225,11 @@ export const ImportMarkdownModal: React.FC<ImportMarkdownModalProps> = ({
         />
         {plan && (
           <div className="rounded-xl p-3 bg-slate-50 dark:bg-[#0d1117] border border-slate-200 dark:border-slate-800 space-y-2">
+            {plan.usedHeadingSplit && (
+              <div className="px-2.5 py-1.5 rounded-lg bg-indigo-500/10 border border-indigo-500/30 text-[11px] text-indigo-600 dark:text-indigo-300">
+                未检测到锚点，已按 <code>##</code> 二级标题自动拆卡导入（自动推断类型、状态与红线锁）。
+              </div>
+            )}
             <div className="font-semibold text-slate-700 dark:text-slate-200">
               解析预览：将增量更新 <span className="text-indigo-500 dark:text-indigo-400">{plan.toUpdate.length}</span> 个节点，新增 <span className="text-emerald-500 dark:text-emerald-400">{plan.toAdd.length}</span> 个节点
             </div>

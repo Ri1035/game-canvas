@@ -316,10 +316,10 @@ const CanvasWorkspace: React.FC = () => {
     try {
       const files = await fsAdapter.pickMarkdownFiles();
       if (!files.length) return;
-      const plan = buildMarkdownImportPlan(files);
+      const plan = buildMarkdownImportPlan(files, { allowHeadingSplit: true });
       setImportPlan(plan);
       if (plan.parsedNodes.length === 0) {
-        showToast('所选文件中未检测到 <!-- node:ID --> 锚点');
+        showToast('所选文件中未检测到锚点或二级标题段落');
       }
     } catch (err) {
       showToast(`读取 Markdown 失败：${String(err)}`);
@@ -328,13 +328,15 @@ const CanvasWorkspace: React.FC = () => {
 
   const handleParsePastedMarkdown = useCallback(() => {
     if (!importPasteText.trim()) {
-      showToast('请先粘贴包含 <!-- node:ID --> 锚点的 Markdown 内容');
+      showToast('请先粘贴 Markdown 内容');
       return;
     }
-    const plan = buildMarkdownImportPlan([{ fileName: 'pasted.md', content: importPasteText }]);
+    const plan = buildMarkdownImportPlan([{ fileName: 'pasted.md', content: importPasteText }], {
+      allowHeadingSplit: true
+    });
     setImportPlan(plan);
     if (plan.parsedNodes.length === 0) {
-      showToast('未检测到 <!-- node:ID --> 锚点');
+      showToast('未检测到锚点或二级标题段落');
     }
   }, [importPasteText, showToast]);
 

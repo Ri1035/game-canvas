@@ -22,6 +22,7 @@ import {
 import { createStarterProject, NODE_TEMPLATES } from '../templates/starterTemplates';
 import { getLayoutedNodes } from '../utils/autoLayout';
 import { buildCustomTemplateFromNode } from '../services/templateStore';
+import { deepClone } from '../utils/clone';
 import { fsAdapter } from '../adapters/fsAdapter';
 
 const uid = () => Math.random().toString(36).slice(2, 9);
@@ -112,12 +113,12 @@ interface ProjectStore {
   ) => GameNode;
   updateNodeMeta: (
     nodeId: string,
-    patch: Partial<{ title: string; category: NodeCategory; status: DevStatus; shortId: string }>
+    patch: Partial<{ title: string; category: NodeCategory; status: DevStatus; shortId: string; locked: boolean }>
   ) => void;
   updateNodeInCanvas: (
     canvasId: string,
     nodeId: string,
-    patch: Partial<{ title: string; category: NodeCategory; status: DevStatus; shortId: string }>
+    patch: Partial<{ title: string; category: NodeCategory; status: DevStatus; shortId: string; locked: boolean }>
   ) => void;
   batchUpdateNodeStatus: (targets: { canvasId: string; nodeId: string }[], status: DevStatus) => void;
   createPortalNode: (sourceCanvasId: string, sourceNodeId: string, targetCanvasId: string) => GameNode | null;
@@ -141,8 +142,7 @@ interface ProjectStore {
   saveExportSnapshot: (snapshot: ProjectData['lastExportSnapshot']) => void;
 }
 
-const clone = <T,>(v: T): T =>
-  typeof structuredClone === 'function' ? structuredClone(v) : JSON.parse(JSON.stringify(v));
+const clone = <T,>(v: T): T => deepClone(v);
 
 export const useProjectStore = create<ProjectStore>((set, get) => ({
   project: createStarterProject('indie_std'),
@@ -546,7 +546,7 @@ export const useProjectStore = create<ProjectStore>((set, get) => ({
   },
 
   updateNodeMeta: (nodeId, patch) => {
-    if (patch.category !== undefined || patch.status !== undefined) {
+    if (patch.category !== undefined || patch.status !== undefined || patch.locked !== undefined) {
       get().pushHistory();
     }
     set(s => ({

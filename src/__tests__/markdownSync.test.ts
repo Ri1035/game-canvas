@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { buildAgentExportPackage } from '../utils/markdownExporter';
-import { parseMarkdownToNodes } from '../utils/markdownImporter';
+import { parseMarkdownByHeadings, parseMarkdownToNodes } from '../utils/markdownImporter';
 import type { ProjectData } from '../types/schema';
 
 describe('markdown export & import sync', () => {
@@ -105,5 +105,34 @@ describe('markdown export & import sync', () => {
     const tbl = parsed[0].blocks.find(b => b.kind === 'table');
     expect(tbl && tbl.kind === 'table' ? tbl.rows[0][0] : '').toBe('刷新|重随');
     expect(tbl && tbl.kind === 'table' ? tbl.rows[0][1] : '').toBe('消耗金币\n第二行');
+  });
+
+  it('splits unanchored design Markdown by ## headings and infers category, status, and red-line lock', () => {
+    const raw = [
+      '# 03 · 战斗系统规格（红线 · 不可私自降级）',
+      '',
+      '## 1. 伤害公式【已实现】',
+      '`final = base * skill_mult`',
+      '',
+      '| 参数 | 倍率 |',
+      '| --- | --- |',
+      '| crit | 1.5 |',
+      '',
+      '## 2. 战斗 HUD 界面【开发中】',
+      '展示血条与自动施法开关。',
+      '',
+      '## 3. 待拍板清单',
+      '待确认元素亲和倍率。'
+    ].join('\n');
+
+    const parsed = parseMarkdownByHeadings(raw, '03_战斗系统规格.md');
+    expect(parsed).toHaveLength(3);
+    expect(parsed[0].category).toBe('mechanic');
+    expect(parsed[0].status).toBe('done');
+    expect(parsed[0].locked).toBe(true);
+    expect(parsed[0].blocks.some(b => b.kind === 'table')).toBe(true);
+    expect(parsed[1].category).toBe('ui');
+    expect(parsed[1].status).toBe('in_progress');
+    expect(parsed[2].category).toBe('note');
   });
 });

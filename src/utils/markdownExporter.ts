@@ -102,6 +102,7 @@ function buildNodeMarkdown(
     `- **ID**: \`${shortId}\``,
     `- **Type**: ${typeLabel}`,
     `- **Status**: ${statusLabel}`,
+    ...(node.data.locked ? [`- **Locked**: true (红线规格，禁止私自降级)`] : []),
     `- **Canvas**: ${canvas.name}`,
     `- **Inputs**: ${incoming.length ? incoming.join(' ; ') : 'None'}`,
     `- **Outputs**: ${outgoing.length ? outgoing.join(' ; ') : 'None'}`,

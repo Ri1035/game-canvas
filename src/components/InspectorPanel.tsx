@@ -7,11 +7,13 @@ import {
   ExternalLink,
   FileText,
   Image as ImageIcon,
+  Lock,
   Maximize2,
   Pin,
   Plus,
   Table2,
   Trash2,
+  Unlock,
   Upload
 } from 'lucide-react';
 import {
@@ -255,6 +257,16 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
           className="w-28 px-2 py-0.5 rounded text-xs font-mono font-bold text-indigo-500 dark:text-indigo-400 bg-slate-100 dark:bg-[#0d1117] border border-slate-300 dark:border-slate-700 focus:outline-none focus:border-indigo-500"
         />
         <div className="flex items-center gap-1.5 shrink-0">
+          <button
+            type="button"
+            onClick={() => updateNodeMeta(selectedNode.id, { locked: !data.locked })}
+            className={`text-xs flex items-center gap-0.5 ${
+              data.locked ? 'text-rose-500 dark:text-rose-400 font-semibold' : 'text-slate-400 hover:text-rose-400'
+            }`}
+            title={data.locked ? '解除红线锁定' : '锁定为红线规格（保护不被助手覆盖或删除）'}
+          >
+            {data.locked ? <Lock className="w-3.5 h-3.5" /> : <Unlock className="w-3.5 h-3.5" />}
+          </button>
           <button
             type="button"
             onClick={() => onTogglePin(project.activeCanvasId, selectedNode.id)}

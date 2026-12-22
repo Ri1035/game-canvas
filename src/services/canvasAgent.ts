@@ -1,4 +1,5 @@
 import { addEdge } from '@xyflow/react';
+import { deepClone } from '../utils/clone';
 import {
   DEV_STATUS_META,
   EDGE_TEMPLATES,
@@ -251,8 +252,26 @@ export function hasPatchMutations(patch: CanvasPatch): boolean {
 }
 
 const NODE_EST_W = 340;
-const NODE_EST_H = 240;
-const NODE_GAP = 56;
+const NODE_EST_H = 260;
+const NODE_GAP = 64;
+
+function estimateNodeHeight(node: GameNode): number {
+  if (node.measured?.height) return node.measured.height;
+  let h = 110;
+  for (const b of node.data.blocks) {
+    if (b.kind === 'markdown') {
+      const lineCount = Math.min(8, Math.max(2, b.content.split('\n').length));
+      h += 44 + lineCount * 18;
+    } else if (b.kind === 'table') {
+      const shownRows = Math.min(4, b.rows.length);
+      h += 56 + shownRows * 24;
+    } else if (b.kind === 'image') {
+      h += b.collapsed ? 48 : 180;
+    }
+  }
+  h += node.data.ports.length * 24;
+  return Math.max(NODE_EST_H, Math.min(560, h));
+}
 
 export function findFreeNodePosition(
   existingNodes: GameNode[],
@@ -261,7 +280,7 @@ export function findFreeNodePosition(
   const overlaps = (x: number, y: number): boolean =>
     existingNodes.some(n => {
       const nw = n.measured?.width ?? NODE_EST_W;
-      const nh = n.measured?.height ?? NODE_EST_H;
+      const nh = estimateNodeHeight(n);
       return (
         x < n.position.x + nw + NODE_GAP &&
         x + NODE_EST_W + NODE_GAP > n.position.x &&
@@ -274,18 +293,18 @@ export function findFreeNodePosition(
   const startRow = Math.floor(indexHint / 3);
   for (let row = startRow; row < startRow + 20; row++) {
     for (let col = row === startRow ? startCol : 0; col < 4; col++) {
-      const cx = 80 + col * (NODE_EST_W + NODE_GAP + 60);
-      const cy = 120 + row * (NODE_EST_H + NODE_GAP + 20);
+      const cx = 80 + col * (NODE_EST_W + NODE_GAP + 40);
+      const cy = 120 + row * (NODE_EST_H + NODE_GAP + 80);
       if (!overlaps(cx, cy)) return { x: cx, y: cy };
     }
   }
 
   const maxBottom = existingNodes.reduce(
-    (acc, n) => Math.max(acc, n.position.y + (n.measured?.height ?? NODE_EST_H)),
+    (acc, n) => Math.max(acc, n.position.y + estimateNodeHeight(n)),
     60
   );
   return {
-    x: 80 + (indexHint % 3) * (NODE_EST_W + NODE_GAP + 60),
+    x: 80 + (indexHint % 3) * (NODE_EST_W + NODE_GAP + 40),
     y: maxBottom + NODE_GAP + 20
   };
 }
@@ -315,8 +334,8 @@ export function applyCanvasPatch(patch: CanvasPatch): PatchApplyStats {
   const usedShortIds = new Set<string>();
   store.project.canvases.forEach(c => c.nodes.forEach(n => usedShortIds.add(n.data.shortId)));
 
-  let nodes: GameNode[] = activeCanvas.nodes.map(n => JSON.parse(JSON.stringify(n)) as GameNode);
-  let edges: GameEdge[] = activeCanvas.edges.map(e => JSON.parse(JSON.stringify(e)) as GameEdge);
+  let nodes: GameNode[] = activeCanvas.nodes.map(n => deepClone(n));
+  let edges: GameEdge[] = activeCanvas.edges.map(e => deepClone(e));
 
   const aliasToNodeId = new Map<string, string>();
   const registerNodeAliases = (node: GameNode, tempId?: string) => {
@@ -340,12 +359,13 @@ export function applyCanvasPatch(patch: CanvasPatch): PatchApplyStats {
     stats.deletedEdges = before - edges.length;
   }
 
-  // 2. Delete nodes (and attached edges)
+  // 2. Delete nodes (and attached edges) — protect locked red-line nodes
   if (patch.delete_nodes?.length) {
     const removedIds = new Set<string>();
     patch.delete_nodes.forEach(ref => {
       const id = aliasToNodeId.get(ref);
-      if (id) removedIds.add(id);
+      const target = id ? nodes.find(n => n.id === id) : undefined;
+      if (id && target && !target.data.locked) removedIds.add(id);
     });
     const before = nodes.length;
     nodes = nodes.filter(n => !removedIds.has(n.id));
@@ -390,7 +410,7 @@ export function applyCanvasPatch(patch: CanvasPatch): PatchApplyStats {
       const idx = nodes.findIndex(n => n.id === nodeId);
       if (idx === -1) return;
       const node = nodes[idx];
-      if (node.data.portalTarget) return;
+      if (node.data.portalTarget || node.data.locked) return;
       let blocks = [...node.data.blocks];
 
       if (upd.replaceMarkdown) {
@@ -678,6 +698,23 @@ export function buildTaskPromptMarkdown(project: ProjectData, selectedNodeId: st
     ''
   ];
 
+  const allNodesByShortId = new Map<string, { canvasName: string; node: GameNode }>();
+  project.canvases.forEach(c => {
+    c.nodes.forEach(n => {
+      if (!n.data.portalTarget) {
+        allNodesByShortId.set(n.data.shortId, { canvasName: c.name, node: n });
+      }
+    });
+  });
+
+  const referencedShortIds = new Set<string>();
+  const collectRefs = (text: string) => {
+    const matches = text.matchAll(/(?<![\w.])@([A-Za-z0-9_-]+)(?::[^\s,;，；)]+)?/g);
+    for (const m of matches) {
+      if (m[1]) referencedShortIds.add(m[1]);
+    }
+  };
+
   targets.forEach(node => {
     const incoming = active.edges
       .filter(e => e.target === node.id)
@@ -689,6 +726,14 @@ export function buildTaskPromptMarkdown(project: ProjectData, selectedNodeId: st
       .filter(e => e.source === node.id)
       .map(e => {
         const t = nodeMap.get(e.target);
+        if (t?.data.portalTarget) {
+          const srcC = project.canvases.find(c => c.id === t.data.portalTarget?.canvasId);
+          const srcN = srcC?.nodes.find(n => n.id === t.data.portalTarget?.nodeId);
+          if (srcN) referencedShortIds.add(srcN.data.shortId);
+          return srcN
+            ? `${t.data.shortId} → ${srcN.data.shortId} ${srcN.data.title}${e.label ? ` (${String(e.label)})` : ''}`
+            : `${t.data.shortId} (失效代理)`;
+        }
         return t ? `${t.data.shortId} ${t.data.title}${e.label ? ` (${String(e.label)})` : ''}` : e.target;
       });
 
@@ -697,6 +742,7 @@ export function buildTaskPromptMarkdown(project: ProjectData, selectedNodeId: st
       '',
       `- **类型**: ${NODE_TYPE_META[node.data.category]?.label ?? node.data.category}`,
       `- **状态**: ${DEV_STATUS_META[node.data.status]?.label ?? node.data.status}`,
+      ...(node.data.locked ? [`- **红线约束**: ⚠️ 已锁定为红线规格，禁止私自降级或删减`] : []),
       `- **上游输入**: ${incoming.length ? incoming.join(' ; ') : '无'}`,
       `- **下游输出**: ${outgoing.length ? outgoing.join(' ; ') : '无'}`,
       ''
@@ -704,6 +750,7 @@ export function buildTaskPromptMarkdown(project: ProjectData, selectedNodeId: st
 
     node.data.blocks.forEach(block => {
       if (block.kind === 'markdown') {
+        collectRefs(block.content);
         if (block.title) lines.push(`#### ${block.title}`, '');
         lines.push(block.content.trim() || '_（空文本）_', '');
       } else if (block.kind === 'table' && block.columns.length > 0) {
@@ -712,12 +759,44 @@ export function buildTaskPromptMarkdown(project: ProjectData, selectedNodeId: st
         lines.push(`| ${block.columns.map(safe).join(' | ')} |`);
         lines.push(`| ${block.columns.map(() => '---').join(' | ')} |`);
         block.rows.forEach(r => {
+          r.forEach(cell => collectRefs(cell ?? ''));
           lines.push(`| ${block.columns.map((_, i) => safe(r[i] ?? '')).join(' | ')} |`);
         });
         lines.push('');
       }
     });
   });
+
+  // Expand referenced @shortId & proxy target context (capped at 12 rows per table, excluding images)
+  const targetShortIds = new Set(targets.map(t => t.data.shortId));
+  const extraRefs = Array.from(referencedShortIds)
+    .filter(id => !targetShortIds.has(id) && allNodesByShortId.has(id));
+
+  if (extraRefs.length > 0) {
+    lines.push('## 关联引用上下文 (@ref / 代理源节点)', '');
+    extraRefs.forEach(refId => {
+      const hit = allNodesByShortId.get(refId)!;
+      lines.push(`### [${hit.node.data.shortId}] ${hit.node.data.title}（${hit.canvasName}）`, '');
+      hit.node.data.blocks.forEach(block => {
+        if (block.kind === 'markdown' && block.content.trim()) {
+          const preview = block.content.trim().slice(0, 400);
+          lines.push(`> ${preview.replace(/\n/g, '\n> ')}`, '');
+        } else if (block.kind === 'table' && block.columns.length > 0) {
+          if (block.title) lines.push(`#### ${block.title}（共 ${block.rows.length} 行）`, '');
+          const safe = (v: string) => (v ?? '').replace(/\|/g, '\\|').replace(/\n/g, '<br>');
+          lines.push(`| ${block.columns.map(safe).join(' | ')} |`);
+          lines.push(`| ${block.columns.map(() => '---').join(' | ')} |`);
+          block.rows.slice(0, 12).forEach(r => {
+            lines.push(`| ${block.columns.map((_, i) => safe(r[i] ?? '')).join(' | ')} |`);
+          });
+          if (block.rows.length > 12) {
+            lines.push(`| _...其余 ${block.rows.length - 12} 行见导出规格包_ |`);
+          }
+          lines.push('');
+        }
+      });
+    });
+  }
 
   lines.push(
     '## 实现与验收检查清单',

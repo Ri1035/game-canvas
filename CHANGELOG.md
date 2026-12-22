@@ -2,6 +2,28 @@
 
 版本号严格采用两段格式（逢 10 进 1）：`v1.0` → `v1.1` → … → `v1.9` → `v2.0`。
 
+## v1.7 (2026-12-22)
+
+基于真实 Godot 独立游戏项目（`antagon-vs`，只读基准）端到端实测暴露的 5 项短板完成定向升级：
+
+### 新增
+- **存量无锚点 Markdown 智能拆卡导入**：[src/utils/markdownImporter.ts](src/utils/markdownImporter.ts) 新增 `parseMarkdownByHeadings`，当文件不含 `<!-- node:ID -->` 锚点时自动按 `##` 二级标题拆卡并推断节点类型、开发状态（`【已实现】`/`【开发中】`/`【规格】`/`【草案】`）与红线锁；[src/components/CanvasModals.tsx](src/components/CanvasModals.tsx) 预览弹窗新增拆卡提示条。
+- **JSON / CSV 表格导入与无损 JSON 导出**：新增 [src/utils/tableDataCodec.ts](src/utils/tableDataCodec.ts)（支持对象数组、键值对象、RFC-4180 CSV、数字列自动识别以及嵌套数组/对象无损往返），[src/components/TableModal.tsx](src/components/TableModal.tsx) 工具栏新增「导入 JSON/CSV」与「导出 JSON」按钮。
+- **红线规格锁（`locked`）**：[src/types/schema.ts](src/types/schema.ts) 新增 `locked?: boolean`；卡片顶部展示红色「红线」徽章，[src/components/InspectorPanel.tsx](src/components/InspectorPanel.tsx) 新增锁定/解锁开关；[src/services/canvasAgent.ts](src/services/canvasAgent.ts) `applyCanvasPatch` 拒绝删除或改写被锁定节点；Markdown 与施工任务包同步输出 `Locked: true` 约束。
+- **Markdown 卡片内轻格式与可点击 `@引用`**：[src/components/CanvasNode.tsx](src/components/CanvasNode.tsx) 新增安全令牌渲染（无 `dangerouslySetInnerHTML`），支持 `**加粗**`、`` `code` `` 及可跨画布跳转的 `@SHORT-ID` 徽章。
+- **`TASK_PROMPT.md` 自动展开代理源与 `@引用` 表**：[src/services/canvasAgent.ts](src/services/canvasAgent.ts) 自动解析 `PTR-*` 代理目标及正文/表格内的 `@ID`，附加最多 12 行示例数据上下文（严格排除图片块）。
+- 抽离 [src/utils/clone.ts](src/utils/clone.ts)（`structuredClone` 封装），统一替换 [fsAdapter.ts](src/adapters/fsAdapter.ts)、[canvasAgent.ts](src/services/canvasAgent.ts)、[templateStore.ts](src/services/templateStore.ts) 中剩余的 `JSON.parse(JSON.stringify)`。
+
+### 修复
+- 优化 [src/services/canvasAgent.ts](src/services/canvasAgent.ts) `findFreeNodePosition` 引入 `estimateNodeHeight` 动态高度估算，缓解多块大卡片纵向挤碰。
+- 修复 [src/components/GlobalTableView.tsx](src/components/GlobalTableView.tsx) 中 `PTR-DATA-03` 等长代理短 ID 折成两行的问题（`w-32 whitespace-nowrap`）。
+
+### 测试
+- 新增 [src/__tests__/tableDataCodec.test.ts](src/__tests__/tableDataCodec.test.ts)，并扩充 `canvasAgent.test.ts` 与 `markdownSync.test.ts`（Vitest 共 **4 文件 / 13 项全通**）；Rust **8/8 全通**。
+
+### 变更
+- 升级应用与项目数据版本至 `v1.7`（`Cargo.toml` / `package.json` 机器清单因工具链 SemVer 限制记为 `1.7.0`）。
+
 ## v1.6 (2026-12-22)
 
 ### 优化与重构

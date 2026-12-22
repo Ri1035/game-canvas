@@ -1,6 +1,7 @@
-import React, { useMemo, useState } from 'react';
-import { ArrowUpDown, AtSign, ClipboardPaste, Plus, Search, Trash2, X } from 'lucide-react';
+import React, { useMemo, useRef, useState } from 'react';
+import { ArrowUpDown, AtSign, ClipboardPaste, Download, Plus, Search, Trash2, Upload, X } from 'lucide-react';
 import { NODE_TYPE_META, type ProjectData, type TableBlock, type TableColumnType } from '../types/schema';
+import { parseCsvToTable, parseJsonToTable, serializeTableToJson } from '../utils/tableDataCodec';
 
 interface TableModalProps {
   block: TableBlock;
@@ -40,6 +41,43 @@ export const TableModal: React.FC<TableModalProps> = ({ block, nodeTitle, projec
   const [sortCol, setSortCol] = useState<{ idx: number; asc: boolean } | null>(null);
   const [pasteNotice, setPasteNotice] = useState('');
   const [refPicker, setRefPicker] = useState<{ rowIdx: number; colIdx: number; query: string } | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  const handleImportDataFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    try {
+      const text = await file.text();
+      const baseTitle = file.name.replace(/\.(json|csv)$/i, '') || title;
+      const imported = file.name.toLowerCase().endsWith('.csv')
+        ? parseCsvToTable(text, baseTitle)
+        : parseJsonToTable(text, baseTitle);
+      setTitle(imported.title);
+      setColumns(imported.columns);
+      setColumnTypes(imported.columnTypes);
+      setRows(imported.rows);
+      setPasteNotice(`已导入 ${file.name}（${imported.rows.length} 行 × ${imported.columns.length} 列）`);
+      window.setTimeout(() => setPasteNotice(''), 3200);
+    } catch (err) {
+      setPasteNotice(`导入失败：${err instanceof Error ? err.message : String(err)}`);
+      window.setTimeout(() => setPasteNotice(''), 4000);
+    }
+  };
+
+  const handleExportJson = () => {
+    const json = serializeTableToJson(columns, rows, columnTypes);
+    const blob = new Blob([json], { type: 'application/json;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    const safeName = (title.trim() || 'table').replace(/[\\/:*?"<>|]/g, '_');
+    link.href = url;
+    link.download = `${safeName}.json`;
+    link.click();
+    URL.revokeObjectURL(url);
+    setPasteNotice(`已导出 ${safeName}.json`);
+    window.setTimeout(() => setPasteNotice(''), 2400);
+  };
 
   const refOptions = useMemo<RefOption[]>(() => {
     if (!project) return [];
@@ -213,6 +251,29 @@ export const TableModal: React.FC<TableModalProps> = ({ block, nodeTitle, projec
               className="px-2.5 py-1 rounded-md bg-slate-200 dark:bg-slate-800 hover:bg-slate-300 dark:hover:bg-slate-700 text-xs flex items-center gap-1"
             >
               <Plus className="w-3.5 h-3.5" /> 新增列
+            </button>
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept=".json,.csv,application/json,text/csv"
+              className="hidden"
+              onChange={handleImportDataFile}
+            />
+            <button
+              type="button"
+              onClick={() => fileInputRef.current?.click()}
+              className="px-2.5 py-1 rounded-md bg-cyan-500/15 hover:bg-cyan-500/25 text-cyan-600 dark:text-cyan-300 text-xs flex items-center gap-1"
+              title="导入 JSON 对象数组（如 game/data/heroes.json）或 CSV"
+            >
+              <Upload className="w-3.5 h-3.5" /> 导入 JSON/CSV
+            </button>
+            <button
+              type="button"
+              onClick={handleExportJson}
+              className="px-2.5 py-1 rounded-md bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-600 dark:text-emerald-300 text-xs flex items-center gap-1"
+              title="将当前表格导出为 JSON 数组"
+            >
+              <Download className="w-3.5 h-3.5" /> 导出 JSON
             </button>
             <span className="text-[11px] text-slate-400 flex items-center gap-1 ml-2">
               <ClipboardPaste className="w-3.5 h-3.5 text-indigo-400" />

@@ -17,6 +17,7 @@ export interface ParsedMarkdownNode {
   category?: NodeCategory;
   status?: DevStatus;
   canvasName?: string;
+  locked?: boolean;
   blocks: ContentBlock[];
   sourceFile: string;
 }
@@ -25,6 +26,7 @@ export interface MarkdownImportPlan {
   parsedNodes: ParsedMarkdownNode[];
   toUpdate: ParsedMarkdownNode[];
   toAdd: ParsedMarkdownNode[];
+  usedHeadingSplit?: boolean;
 }
 
 export interface MarkdownImportResult {
@@ -162,6 +164,7 @@ export function parseMarkdownToNodes(markdown: string, sourceFile = 'import.md')
     let category: NodeCategory | undefined;
     let status: DevStatus | undefined;
     let canvasName: string | undefined;
+    let locked: boolean | undefined;
 
     let cursor = 0;
     // Skip leading blank lines
@@ -188,7 +191,7 @@ export function parseMarkdownToNodes(markdown: string, sourceFile = 'import.md')
         cursor += 1;
         continue;
       }
-      const metaMatch = trimmed.match(/^-\s+\*\*(ID|Type|Status|Canvas|Inputs|Outputs|PortalTo)\*\*:\s*(.*)$/i);
+      const metaMatch = trimmed.match(/^-\s+\*\*(ID|Type|Status|Locked|Canvas|Inputs|Outputs|PortalTo)\*\*:\s*(.*)$/i);
       if (!metaMatch) break;
       const key = metaMatch[1].toLowerCase();
       const val = metaMatch[2].trim().replace(/^`|`$/g, '');
@@ -197,6 +200,7 @@ export function parseMarkdownToNodes(markdown: string, sourceFile = 'import.md')
       } else if (key === 'id' && val) shortId = val;
       else if (key === 'type') category = resolveCategory(val);
       else if (key === 'status') status = resolveStatus(val);
+      else if (key === 'locked') locked = /^true|yes|1/i.test(val);
       else if (key === 'canvas' && val) canvasName = val;
       cursor += 1;
     }
@@ -232,6 +236,7 @@ export function parseMarkdownToNodes(markdown: string, sourceFile = 'import.md')
       category,
       status,
       canvasName,
+      locked,
       blocks,
       sourceFile
     });
@@ -240,10 +245,131 @@ export function parseMarkdownToNodes(markdown: string, sourceFile = 'import.md')
   return nodes;
 }
 
-export function buildMarkdownImportPlan(files: ImportedMarkdownFile[]): MarkdownImportPlan {
-  const parsedNodes: ParsedMarkdownNode[] = [];
+function inferCategoryFromHeading(heading: string, body: string): NodeCategory {
+  const text = `${heading} ${body.slice(0, 200)}`.toLowerCase();
+  if (/待办|清单|待拍板|开放项|todo|never/.test(text)) return 'note';
+  if (/ui|hud|界面|弹窗|菜单|按钮/.test(text)) return 'ui';
+  if (/世界观|主线|剧情|设定|故事|lore/.test(text)) return 'lore';
+  if (/任务|对话|quest|支线/.test(text)) return 'quest';
+  if (/关卡|地图|镜头|地形|波次|场景|level/.test(text)) return 'level';
+  if (/角色|英雄|敌人|npc|boss|阵营|阵容|character/.test(text)) return 'character';
+  if (/特效|音效|像素|美术|素材|色板|视觉|vfx|audio/.test(text)) return 'vfx_audio';
+  if (/数据|数值|表格|经济|货币|平衡|校验|json|data/.test(text)) return 'data_table';
+  if (/流程|暂停|指令|队列|循环|分支|flow/.test(text)) return 'flow';
+  if (/伤害|公式|仇恨|状态机|技能|暴击|buff|ai|机制|战斗|mechanic/.test(text)) return 'mechanic';
+  return 'note';
+}
+
+function inferStatusFromSection(heading: string, body: string): DevStatus {
+  const sample = `${heading}\n${body.slice(0, 120)}`;
+  if (/【已实现】/.test(sample)) return 'done';
+  if (/【部分已实现】|【开发中】/.test(sample)) return 'in_progress';
+  if (/【已定】|【已定稿】|【规格】/.test(sample)) return 'finalized';
+  return 'draft';
+}
+
+/**
+ * Fallback importer for existing game design Markdown docs that do not yet contain <!-- node:ID --> anchors.
+ * Splits sections by `## ` headings and infers category, status, and red-line lock markers.
+ */
+export function parseMarkdownByHeadings(markdown: string, sourceFile = 'import.md'): ParsedMarkdownNode[] {
+  const normalized = markdown.replace(/\r\n/g, '\n').replace(/\r/g, '\n');
+  const lines = normalized.split('\n');
+  const docTitle =
+    lines.find(l => /^#\s+/.test(l))?.replace(/^#\s+/, '').trim() ||
+    sourceFile.replace(/\.(md|markdown)$/i, '');
+  const canvasName = sourceFile.replace(/\.(md|markdown)$/i, '');
+  const docHasRedline = /红线|不可私自降级|不可降级/.test(docTitle);
+
+  const sections: { heading: string; lines: string[] }[] = [];
+  let currentHeading: string | null = null;
+  let currentLines: string[] = [];
+
+  for (const line of lines) {
+    if (/^##\s+/.test(line)) {
+      if (currentHeading !== null) {
+        sections.push({ heading: currentHeading, lines: currentLines });
+      }
+      currentHeading = line.replace(/^##\s+/, '').trim();
+      currentLines = [];
+    } else if (currentHeading !== null) {
+      currentLines.push(line);
+    }
+  }
+  if (currentHeading !== null) {
+    sections.push({ heading: currentHeading, lines: currentLines });
+  }
+
+  const counters = new Map<string, number>();
+  const nodes: ParsedMarkdownNode[] = [];
+
+  for (const sec of sections) {
+    const bodyText = sec.lines.join('\n').trim();
+    if (!bodyText) continue;
+
+    const category = inferCategoryFromHeading(sec.heading, bodyText);
+    const prefix = NODE_TYPE_META[category].prefix;
+    const seq = (counters.get(prefix) ?? 0) + 1;
+    counters.set(prefix, seq);
+    const shortId = `IMP-${prefix}-${String(seq).padStart(2, '0')}`;
+    const status = inferStatusFromSection(sec.heading, bodyText);
+    const locked = docHasRedline || /红线|不可私自降级|不可降级/.test(sec.heading);
+
+    const blocks: ContentBlock[] = [];
+    let subTitle: string | undefined;
+    let subLines: string[] = [];
+    const flushSub = () => {
+      if (subLines.length === 0) return;
+      blocks.push(...parseSectionBlocks(subTitle, subLines));
+      subLines = [];
+    };
+
+    for (const line of sec.lines) {
+      if (/^###\s+/.test(line)) {
+        flushSub();
+        subTitle = line.replace(/^###\s+/, '').trim();
+      } else {
+        subLines.push(line);
+      }
+    }
+    flushSub();
+
+    if (blocks.length === 0) continue;
+
+    nodes.push({
+      shortId,
+      title: sec.heading,
+      category,
+      status,
+      canvasName,
+      locked,
+      blocks,
+      sourceFile
+    });
+  }
+
+  return nodes;
+}
+
+export function buildMarkdownImportPlan(
+  files: ImportedMarkdownFile[],
+  options?: { allowHeadingSplit?: boolean }
+): MarkdownImportPlan {
+  const allowHeadingSplit = options?.allowHeadingSplit ?? false;
+  let parsedNodes: ParsedMarkdownNode[] = [];
+  let usedHeadingSplit = false;
+
   files.forEach(file => {
-    parsedNodes.push(...parseMarkdownToNodes(file.content, file.fileName));
+    const anchored = parseMarkdownToNodes(file.content, file.fileName);
+    if (anchored.length > 0) {
+      parsedNodes.push(...anchored);
+    } else if (allowHeadingSplit) {
+      const byHeadings = parseMarkdownByHeadings(file.content, file.fileName);
+      if (byHeadings.length > 0) {
+        usedHeadingSplit = true;
+        parsedNodes.push(...byHeadings);
+      }
+    }
   });
 
   // Deduplicate by shortId (last occurrence wins)
@@ -263,7 +389,7 @@ export function buildMarkdownImportPlan(files: ImportedMarkdownFile[]): Markdown
     else toAdd.push(n);
   });
 
-  return { parsedNodes: uniqueNodes, toUpdate, toAdd };
+  return { parsedNodes: uniqueNodes, toUpdate, toAdd, usedHeadingSplit };
 }
 
 /**
@@ -315,6 +441,7 @@ export function applyMarkdownImport(plan: MarkdownImportPlan): MarkdownImportRes
           title: incoming.title || node.data.title,
           category: incoming.category ?? node.data.category,
           status: incoming.status ?? node.data.status,
+          ...(incoming.locked !== undefined ? { locked: incoming.locked } : {}),
           blocks: [...mergedBlocks, ...preservedImages],
           updatedAt: now
         }
@@ -348,6 +475,7 @@ export function applyMarkdownImport(plan: MarkdownImportPlan): MarkdownImportRes
         title: incoming.title,
         category: incoming.category ?? 'note',
         status: incoming.status ?? 'draft',
+        ...(incoming.locked ? { locked: true } : {}),
         blocks: incoming.blocks,
         ports: [],
         updatedAt: now

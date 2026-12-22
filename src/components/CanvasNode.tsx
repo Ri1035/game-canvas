@@ -7,6 +7,7 @@ import {
   ExternalLink,
   FileText,
   Image as ImageIcon,
+  Lock,
   Maximize2,
   Table2
 } from 'lucide-react';
@@ -103,6 +104,54 @@ export const CanvasNode: React.FC<NodeProps<GameNode>> = ({ id, data, selected }
   useEffect(() => {
     updateNodeInternals(id);
   }, [id, isZoomedOut, data.ports.length, updateNodeInternals]);
+
+  const renderMarkdownInline = (text: string): React.ReactNode => {
+    const pattern = /(\*\*[^*\n]+\*\*|`[^`\n]+`|(?<![\w.])@[A-Za-z0-9_-]+(?::[A-Za-z0-9_-]+)?)/g;
+    if (!pattern.test(text)) return text;
+    pattern.lastIndex = 0;
+    const parts: React.ReactNode[] = [];
+    let last = 0;
+    let m: RegExpExecArray | null;
+    while ((m = pattern.exec(text)) !== null) {
+      if (m.index > last) parts.push(text.slice(last, m.index));
+      const tok = m[0];
+      if (tok.startsWith('**') && tok.endsWith('**')) {
+        parts.push(
+          <strong key={`b_${m.index}`} className="font-semibold text-slate-900 dark:text-slate-100">
+            {tok.slice(2, -2)}
+          </strong>
+        );
+      } else if (tok.startsWith('`') && tok.endsWith('`')) {
+        parts.push(
+          <code
+            key={`c_${m.index}`}
+            className="px-1 py-0 rounded bg-slate-200/80 dark:bg-slate-800 text-indigo-600 dark:text-indigo-300 font-mono text-[10px]"
+          >
+            {tok.slice(1, -1)}
+          </code>
+        );
+      } else if (tok.startsWith('@')) {
+        const refId = tok.slice(1);
+        parts.push(
+          <button
+            key={`r_${m.index}`}
+            type="button"
+            onClick={e => {
+              e.stopPropagation();
+              jumpToShortId(refId);
+            }}
+            className="text-cyan-600 dark:text-cyan-400 hover:underline font-mono"
+            title={`点击跳转到 ${refId}`}
+          >
+            {tok}
+          </button>
+        );
+      }
+      last = m.index + tok.length;
+    }
+    if (last < text.length) parts.push(text.slice(last));
+    return parts;
+  };
 
   const renderCellContent = (val: string) => {
     const tokenRegex = /(^|[\s,;/()（）])(@[A-Za-z0-9_-]+(?::[A-Za-z0-9_-]+)?)/g;
@@ -223,14 +272,24 @@ export const CanvasNode: React.FC<NodeProps<GameNode>> = ({ id, data, selected }
           </div>
         )}
         <div className="flex items-center justify-between gap-2 mb-1">
+          <div className="flex items-center gap-1 min-w-0">
+            <span
+              className="text-[11px] font-mono font-bold px-1.5 py-0.5 rounded whitespace-nowrap"
+              style={{ backgroundColor: typeMeta.badgeBg, color: typeMeta.color }}
+            >
+              {portalTarget ? `PTR:${effective.shortId}` : data.shortId}
+            </span>
+            {effective.locked && (
+              <span
+                className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-rose-500/20 text-rose-500 dark:text-rose-300 flex items-center gap-0.5 whitespace-nowrap shrink-0"
+                title="红线规格：不可私自降级，受补丁引擎保护"
+              >
+                <Lock className="w-2.5 h-2.5" /> 红线
+              </span>
+            )}
+          </div>
           <span
-            className="text-[11px] font-mono font-bold px-1.5 py-0.5 rounded"
-            style={{ backgroundColor: typeMeta.badgeBg, color: typeMeta.color }}
-          >
-            {portalTarget ? `PTR:${effective.shortId}` : data.shortId}
-          </span>
-          <span
-            className="text-[11px] font-medium px-1.5 py-0.5 rounded"
+            className="text-[11px] font-medium px-1.5 py-0.5 rounded whitespace-nowrap shrink-0"
             style={{ backgroundColor: statusMeta.bg, color: statusMeta.color }}
           >
             {statusMeta.label}
@@ -277,7 +336,7 @@ export const CanvasNode: React.FC<NodeProps<GameNode>> = ({ id, data, selected }
                     <span>{block.title || 'Markdown 文本'}</span>
                   </div>
                   <div className="text-xs whitespace-pre-wrap text-slate-700 dark:text-slate-300 line-clamp-5 leading-relaxed">
-                    {block.content || '（点击右侧面板编辑内容）'}
+                    {block.content ? renderMarkdownInline(block.content) : '（点击右侧面板编辑内容）'}
                   </div>
                 </div>
               );

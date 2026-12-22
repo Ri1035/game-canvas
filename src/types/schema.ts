@@ -1,7 +1,7 @@
 import type { Node, Edge } from '@xyflow/react';
 
-export const APP_VERSION = 'v1.6';
-export const SCHEMA_VERSION = '1.6';
+export const APP_VERSION = 'v1.7';
+export const SCHEMA_VERSION = '1.7';
 
 export type NodeCategory =
   | 'flow'
@@ -122,6 +122,8 @@ export interface GameNodeData extends Record<string, unknown> {
   blocks: ContentBlock[];
   ports: CustomPort[];
   portalTarget?: PortalTargetRef;
+  /** Marks a red-line / immutable spec node guarded against accidental deletion or patch overwrite. */
+  locked?: boolean;
   updatedAt: string;
 }
 

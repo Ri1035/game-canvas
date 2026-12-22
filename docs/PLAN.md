@@ -83,16 +83,24 @@
 - `canvasAgent.ts` 新增 `findFreeNodePosition` 避让落点算法；修复 `GlobalTableView` 标题/类型列宽截断；拉宽初始骨架节点间距消除连线标签挤压。
 - `useProjectStore.ts` 切换 `structuredClone`，抽离 `src/hooks/useAutoSave.ts`；接入 Vitest 并新增 3 套核心单元测试（7/7 通过）。
 
-### 后续演进建议（v1.7+）
+### v1.7（已完成）：真实项目基准升级（无锚点 MD / JSON 表 / 红线锁 / 引用展开）
+- 以真实 Godot 项目（`antagon-vs`，只读基准）实测验证：
+  - 存量无锚点 Markdown（`00_START_HERE.md` / `03_战斗系统规格.md` / `01_设定与像素规格草案.md` / `ROSTER_SPEC.md`）导入从 `0` 提升至 `6 / 12 / 8 / 4` 个节点（`03_` 全部自动标为红线锁）。
+  - 7 份真实 `game/data/*.json`（含嵌套 `phase_skills` / `region` / 键值对 `visuals.json`）通过 `tableDataCodec` 全部无损往返。
+  - `TASK_PROMPT.md` 自动解析 `PTR-*` 代理目标并展开 `@DATA-03` / `@DATA-05` 表上下文（`702 → 1987` 字符，零图片泄露）。
+- 卡片内 Markdown 渲染支持 `**加粗**`、`` `code` `` 与可点击 `@引用` 跨画布跳转；节点支持 `locked` 红线锁并在补丁引擎中受保护；`GlobalTableView` 放宽 `短 ID` 至 `w-32 whitespace-nowrap` 消除折行。
+- 抽离共用 `src/utils/clone.ts` 消除剩余 `JSON.parse(JSON.stringify)`；Vitest 扩展至 **4 文件 / 13 项全通**。
+
+### 后续演进建议（v1.8+）
+- 细化 `markdownImporter.ts` 标题推断优先级（先匹配标题关键词再回退正文，并将 `【规格 · 待实现】` 归为 `finalized`），并在 `GlobalTableView` 中展示红线锁角标。
 - 完成真实桌面窗口交互验收（`npm run tauri:dev`）：原生目录选择、`assets/` 归档与重启后 `convertFileSrc` 回显、`exports/` 与 `.snapshots/` 读写、`pick_markdown_files` 多选、跨项目 `custom_templates.json` 持久化、生产 CSP 实测。
 - 使用真实本地/在线端点（Ollama / LM Studio / OpenAI 兼容 / DeepSeek）验证 Rust `reqwest` 代理、模型列表拉取、SSE 流式传输与中途取消。
-- 继续瘦身大文件（`App.tsx` 1100 行、`useProjectStore.ts` 899 行、`canvasAgent.ts` 768 行、`InspectorPanel.tsx` 625 行），并将剩余 3 处 `JSON.parse(JSON.stringify)`（`fsAdapter.ts`、`canvasAgent.ts`、`templateStore.ts`）统一到 `structuredClone`。
-- 补齐 `rustup component add clippy` 与 GitHub Actions CI（`npm test` + `npm run build` + `cargo test`）。
+- 继续瘦身大文件（`App.tsx` / `useProjectStore.ts` / `canvasAgent.ts` / `InspectorPanel.tsx`），补齐 `cargo clippy` 与 GitHub Actions CI（`npm test` + `npm run build` + `cargo test`）。
 - 视 Demo 验收结果推进跨画布直连线、组件级测试，最后执行 `npm run tauri:build` 产出 Windows 正式安装包并验收原生任务栏图标。
 
 ## 5. 换设备交接检查表
 
-- **仓库基线**：`https://github.com/Ri1035/game-canvas.git`，分支 `main`，代码标签 `v1.6`。
-- **已验证（本地）**：`npm test`（Vitest 3 文件 / 7 项通过）、`npm run build`（`tsc && vite build`，0 警告）、`cargo test --manifest-path src-tauri/Cargo.toml`（8/8 通过，0 警告）、`cargo build`（0 警告）、`ego-browser` 视觉核查（`1440×900` 骨架间距与全局总表列宽无截断）、全仓密钥/水印/旧名扫描。
+- **仓库基线**：`https://github.com/Ri1035/game-canvas.git`，分支 `main`，代码标签 `v1.7`。
+- **已验证（本地）**：`npm test`（Vitest 4 文件 / 13 项通过）、`npm run build`（`tsc && vite build`，0 警告）、`cargo test --manifest-path src-tauri/Cargo.toml`（8/8 通过，0 警告）、`cargo build`（0 警告）、`antagon-vs` 只读基准全流程（MD 拆卡、7 份 JSON 无损往返、`TASK_PROMPT` 展开、红线徽章、`@DATA-03` 跨画布跳转、`PTR-DATA-03` 单行显示）、全仓密钥/水印/旧名扫描。
 - **未在当前环境验收**：桌面壳交互实测（`tauri:dev` 及生产 CSP 校验）、安装包构建（`tauri:build`）、真实模型接口联调、`cargo clippy`、CI 工作流。
 - **仓库外需单独备份/重配**：`%APPDATA%\com.ri1035.koka.nodemap\`（`settings.json`、`ai_settings.json`、`custom_templates.json`）及用户游戏设定项目目录（`project.json`、`assets/`、`exports/`、`.snapshots/`）。
