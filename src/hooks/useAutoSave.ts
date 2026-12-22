@@ -135,18 +135,38 @@ export function useAutoSave({
     };
     window.addEventListener('blur', onBlur);
 
-    let unlisten: (() => void) | null = null;
-    void fsAdapter.listenDesktopEvent('window-hidden-to-tray', () => {
-      if (useProjectStore.getState().dirty) {
-        void persistNow();
-      }
-    }).then(fn => {
-      unlisten = fn;
-    });
+    let disposed = false;
+    const unlisteners: Array<() => void> = [];
+    const track = (p: Promise<() => void>) => {
+      void p.then(fn => {
+        if (disposed) fn();
+        else unlisteners.push(fn);
+      });
+    };
+    track(
+      fsAdapter.listenDesktopEvent('window-hidden-to-tray', () => {
+        if (useProjectStore.getState().dirty) {
+          void persistNow();
+        }
+      })
+    );
+    // 托盘「完全退出」或关闭窗口退出时：先落盘再退出（后端 4 秒兜底强制退出）
+    track(
+      fsAdapter.listenDesktopEvent('app-quit-requested', () => {
+        void (async () => {
+          try {
+            await persistNow();
+          } finally {
+            await fsAdapter.quitApp();
+          }
+        })();
+      })
+    );
 
     return () => {
+      disposed = true;
       window.removeEventListener('blur', onBlur);
-      if (unlisten) unlisten();
+      unlisteners.forEach(fn => fn());
     };
   }, [autoSaveEnabled, persistNow]);
 

@@ -9,9 +9,9 @@ use fs_ops::{
     allow_project_scope, atomic_write_text, complete_agent_bridge_cmd, config_file_path,
     init_agent_bridge_dir, list_snapshots_in_dir, load_settings, poll_agent_bridge_inbox_dir,
     resolve_safe_relative, save_close_to_tray, save_last_dir, write_agent_bridge_state_file,
-    write_asset_to_dir, write_exports_to_dir, write_snapshot_to_dir, AgentBridgeCommand,
-    ExportResult, ImportedMarkdownFile, SaveAssetResult, SnapshotEntry, AI_SETTINGS_FILE,
-    CUSTOM_TEMPLATES_FILE, PROJECT_FILE, SNAPSHOTS_DIR,
+    write_asset_to_dir, write_exports_to_dir, write_project_with_backup, write_snapshot_to_dir,
+    AgentBridgeCommand, AuthorizedDirs, ExportResult, ImportedMarkdownFile, SaveAssetResult,
+    SnapshotEntry, AI_SETTINGS_FILE, CUSTOM_TEMPLATES_FILE, PROJECT_FILE, SNAPSHOTS_DIR,
 };
 use std::collections::HashMap;
 use std::fs;
@@ -45,8 +45,24 @@ fn show_main_window(app: &AppHandle) {
     }
 }
 
+/// 通知前端先把未保存改动落盘再调用 quit_app；前端无响应时 4 秒后强制退出。
+fn request_graceful_quit(app: &AppHandle) {
+    if app.emit("app-quit-requested", ()).is_err() {
+        app.exit(0);
+        return;
+    }
+    let handle = app.clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_secs(4));
+        handle.exit(0);
+    });
+}
+
 #[tauri::command]
-async fn select_project_directory(app: AppHandle) -> Result<Option<String>, String> {
+async fn select_project_directory(
+    app: AppHandle,
+    auth: State<'_, AuthorizedDirs>,
+) -> Result<Option<String>, String> {
     let (tx, rx) = std::sync::mpsc::channel();
     app.dialog()
         .file()
@@ -61,6 +77,7 @@ async fn select_project_directory(app: AppHandle) -> Result<Option<String>, Stri
     if let Some(ref dir) = picked {
         let path = PathBuf::from(dir);
         if path.exists() {
+            auth.authorize(&path);
             allow_project_scope(&app, &path)?;
             save_last_dir(&app, dir);
         }
@@ -69,10 +86,11 @@ async fn select_project_directory(app: AppHandle) -> Result<Option<String>, Stri
 }
 
 #[tauri::command]
-fn get_last_project_dir(app: AppHandle) -> Option<String> {
+fn get_last_project_dir(app: AppHandle, auth: State<'_, AuthorizedDirs>) -> Option<String> {
     let dir = load_settings(&app).last_project_dir?;
     let path = PathBuf::from(&dir);
     if path.is_dir() {
+        auth.authorize(&path);
         let _ = allow_project_scope(&app, &path);
         Some(dir)
     } else {
@@ -81,8 +99,12 @@ fn get_last_project_dir(app: AppHandle) -> Option<String> {
 }
 
 #[tauri::command]
-fn read_project(app: AppHandle, dir_path: String) -> Result<Option<String>, String> {
-    let dir = PathBuf::from(&dir_path);
+fn read_project(
+    app: AppHandle,
+    auth: State<'_, AuthorizedDirs>,
+    dir_path: String,
+) -> Result<Option<String>, String> {
+    let dir = auth.ensure(&dir_path)?;
     if !dir.is_dir() {
         return Ok(None);
     }
@@ -97,11 +119,14 @@ fn read_project(app: AppHandle, dir_path: String) -> Result<Option<String>, Stri
 }
 
 #[tauri::command]
-fn write_project(app: AppHandle, dir_path: String, json_string: String) -> Result<String, String> {
-    let dir = PathBuf::from(&dir_path);
-    fs::create_dir_all(&dir).map_err(|e| format!("创建项目目录失败: {e}"))?;
-    let file = dir.join(PROJECT_FILE);
-    atomic_write_text(&file, &json_string)?;
+fn write_project(
+    app: AppHandle,
+    auth: State<'_, AuthorizedDirs>,
+    dir_path: String,
+    json_string: String,
+) -> Result<String, String> {
+    let dir = auth.ensure(&dir_path)?;
+    let file = write_project_with_backup(&dir, &json_string)?;
     allow_project_scope(&app, &dir)?;
     save_last_dir(&app, &dir_path);
     Ok(file.to_string_lossy().to_string())
@@ -110,11 +135,12 @@ fn write_project(app: AppHandle, dir_path: String, json_string: String) -> Resul
 #[tauri::command]
 fn save_asset(
     app: AppHandle,
+    auth: State<'_, AuthorizedDirs>,
     dir_path: String,
     filename: String,
     base64_data: String,
 ) -> Result<SaveAssetResult, String> {
-    let dir = PathBuf::from(&dir_path);
+    let dir = auth.ensure(&dir_path)?;
     let (asset_path, full_path) = write_asset_to_dir(&dir, &filename, &base64_data)?;
     allow_project_scope(&app, &dir)?;
     Ok(SaveAssetResult {
@@ -126,10 +152,11 @@ fn save_asset(
 #[tauri::command]
 fn resolve_asset_path(
     app: AppHandle,
+    auth: State<'_, AuthorizedDirs>,
     dir_path: String,
     asset_path: String,
 ) -> Result<Option<String>, String> {
-    let dir = PathBuf::from(&dir_path);
+    let dir = auth.ensure(&dir_path)?;
     if !dir.is_dir() {
         return Ok(None);
     }
@@ -143,32 +170,41 @@ fn resolve_asset_path(
 
 #[tauri::command]
 fn export_files(
+    auth: State<'_, AuthorizedDirs>,
     dir_path: String,
     files_map: HashMap<String, String>,
 ) -> Result<ExportResult, String> {
-    let dir = PathBuf::from(&dir_path);
+    let dir = auth.ensure(&dir_path)?;
     write_exports_to_dir(&dir, &files_map)
 }
 
 #[tauri::command]
 fn save_snapshot(
+    auth: State<'_, AuthorizedDirs>,
     dir_path: String,
     label: String,
     json_string: String,
 ) -> Result<SnapshotEntry, String> {
-    let dir = PathBuf::from(&dir_path);
+    let dir = auth.ensure(&dir_path)?;
     write_snapshot_to_dir(&dir, &label, &json_string)
 }
 
 #[tauri::command]
-fn list_snapshots(dir_path: String) -> Result<Vec<SnapshotEntry>, String> {
-    let dir = PathBuf::from(&dir_path);
+fn list_snapshots(
+    auth: State<'_, AuthorizedDirs>,
+    dir_path: String,
+) -> Result<Vec<SnapshotEntry>, String> {
+    let dir = auth.ensure(&dir_path)?;
     list_snapshots_in_dir(&dir)
 }
 
 #[tauri::command]
-fn read_snapshot(dir_path: String, file_name: String) -> Result<String, String> {
-    let snap_dir = PathBuf::from(&dir_path).join(SNAPSHOTS_DIR);
+fn read_snapshot(
+    auth: State<'_, AuthorizedDirs>,
+    dir_path: String,
+    file_name: String,
+) -> Result<String, String> {
+    let snap_dir = auth.ensure(&dir_path)?.join(SNAPSHOTS_DIR);
     let target = resolve_safe_relative(&snap_dir, &file_name)?;
     fs::read_to_string(&target).map_err(|e| format!("读取快照失败: {e}"))
 }
@@ -241,27 +277,40 @@ fn save_custom_templates(app: AppHandle, json_string: String) -> Result<(), Stri
 }
 
 #[tauri::command]
-fn init_agent_bridge(dir_path: String, state_json: String, protocol_md: String) -> Result<String, String> {
-    init_agent_bridge_dir(&PathBuf::from(dir_path), &state_json, &protocol_md)
+fn init_agent_bridge(
+    auth: State<'_, AuthorizedDirs>,
+    dir_path: String,
+    state_json: String,
+    protocol_md: String,
+) -> Result<String, String> {
+    init_agent_bridge_dir(&auth.ensure(&dir_path)?, &state_json, &protocol_md)
 }
 
 #[tauri::command]
-fn write_agent_bridge_state(dir_path: String, state_json: String) -> Result<(), String> {
-    write_agent_bridge_state_file(&PathBuf::from(dir_path), &state_json)
+fn write_agent_bridge_state(
+    auth: State<'_, AuthorizedDirs>,
+    dir_path: String,
+    state_json: String,
+) -> Result<(), String> {
+    write_agent_bridge_state_file(&auth.ensure(&dir_path)?, &state_json)
 }
 
 #[tauri::command]
-fn poll_agent_bridge_inbox(dir_path: String) -> Result<Vec<AgentBridgeCommand>, String> {
-    poll_agent_bridge_inbox_dir(&PathBuf::from(dir_path))
+fn poll_agent_bridge_inbox(
+    auth: State<'_, AuthorizedDirs>,
+    dir_path: String,
+) -> Result<Vec<AgentBridgeCommand>, String> {
+    poll_agent_bridge_inbox_dir(&auth.ensure(&dir_path)?)
 }
 
 #[tauri::command]
 fn complete_agent_bridge_command(
+    auth: State<'_, AuthorizedDirs>,
     dir_path: String,
     file_name: String,
     result_json: String,
 ) -> Result<(), String> {
-    complete_agent_bridge_cmd(&PathBuf::from(dir_path), &file_name, &result_json)
+    complete_agent_bridge_cmd(&auth.ensure(&dir_path)?, &file_name, &result_json)
 }
 
 #[tauri::command]
@@ -301,6 +350,7 @@ pub fn run() {
         }))
         .manage(runtime_state)
         .manage(tray_state)
+        .manage(AuthorizedDirs::default())
         .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
             let settings = load_settings(app.handle());
@@ -379,7 +429,7 @@ pub fn run() {
                         let _ = app.emit("tray-settings-changed", next);
                     }
                     "tray_quit" => {
-                        app.exit(0);
+                        request_graceful_quit(app);
                     }
                     _ => {}
                 });
@@ -394,10 +444,12 @@ pub fn run() {
             if window.label() == "main" {
                 if let WindowEvent::CloseRequested { api, .. } = event {
                     let tray_state = window.state::<TrayRuntimeState>();
+                    api.prevent_close();
                     if tray_state.close_to_tray.load(Ordering::Relaxed) {
-                        api.prevent_close();
                         let _ = window.hide();
                         let _ = window.emit("window-hidden-to-tray", ());
+                    } else {
+                        request_graceful_quit(window.app_handle());
                     }
                 }
             }

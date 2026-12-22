@@ -2,6 +2,8 @@ import { useEffect } from 'react';
 
 interface UseCanvasShortcutsOptions {
   viewMode: 'canvas' | 'table';
+  modalOpen?: boolean;
+  editorModalOpen?: boolean;
   onEscape: () => void;
   onToggleSearch: () => void;
   onSave: () => void;
@@ -15,6 +17,8 @@ interface UseCanvasShortcutsOptions {
 
 export function useCanvasShortcuts({
   viewMode,
+  modalOpen = false,
+  editorModalOpen = false,
   onEscape,
   onToggleSearch,
   onSave,
@@ -28,13 +32,22 @@ export function useCanvasShortcuts({
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
-      const isEditingText =
-        target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable);
+      const isEditingText = Boolean(
+        target &&
+          (target.tagName === 'INPUT' ||
+            target.tagName === 'TEXTAREA' ||
+            target.tagName === 'SELECT' ||
+            target.isContentEditable ||
+            target.closest('[contenteditable="true"]'))
+      );
 
       if (e.key === 'Escape') {
+        if (editorModalOpen) return;
         onEscape();
         return;
       }
+      // 模态弹窗打开时屏蔽主画布全局快捷键，避免与 TableModal / MarkdownModal 的 Ctrl+S / Ctrl+Z / Delete 冲突
+      if (modalOpen) return;
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault();
         onToggleSearch();
@@ -83,6 +96,8 @@ export function useCanvasShortcuts({
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [
+    editorModalOpen,
+    modalOpen,
     onDeleteSelected,
     onEscape,
     onRedo,

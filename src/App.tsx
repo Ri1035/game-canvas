@@ -55,7 +55,7 @@ import {
   WalkthroughOverlay
 } from './components/ReviewOverlays';
 import { useProjectStore, type ConnectOrigin } from './store/useProjectStore';
-import { fsAdapter } from './adapters/fsAdapter';
+import { fsAdapter, isUsableProject } from './adapters/fsAdapter';
 import { buildAgentExportPackage } from './utils/markdownExporter';
 import {
   applyMarkdownImport,
@@ -220,6 +220,15 @@ const CanvasWorkspace: React.FC = () => {
     }, 3000);
   }, []);
 
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current !== null) {
+        window.clearTimeout(toastTimerRef.current);
+        toastTimerRef.current = null;
+      }
+    };
+  }, []);
+
   const { prefs, updatePrefs } = useAppSettings();
 
   const {
@@ -301,15 +310,23 @@ const CanvasWorkspace: React.FC = () => {
       if (fsAdapter.isDesktop()) {
         const lastDir = await fsAdapter.getLastProjectDir();
         if (lastDir && !cancelled) {
-          setProjectDir(lastDir);
           try {
             const saved = await fsAdapter.loadProject(lastDir);
-            if (saved && saved.canvases?.length && !cancelled) {
-              loadProjectData(saved, lastDir);
-              showToast(`已恢复上次项目：${lastDir}`);
+            if (cancelled) return;
+            if (saved && !isUsableProject(saved)) {
+              // 文件存在但结构异常：不绑定目录，避免自动保存覆盖原文件
+              showToast(`上次项目 project.json 结构异常，已暂停绑定以保护原文件：${lastDir}`);
+            } else {
+              setProjectDir(lastDir);
+              if (saved) {
+                loadProjectData(saved, lastDir);
+                showToast(`已恢复上次项目：${lastDir}`);
+              }
             }
           } catch (err) {
-            if (!cancelled) showToast(`读取上次项目失败：${String(err)}`);
+            if (!cancelled) {
+              showToast(`读取上次项目失败，已暂停绑定以保护原文件（可用 project.json.bak 恢复）：${String(err)}`);
+            }
           }
         } else if (!cancelled) {
           const draft = loadRecoveryDraft();
@@ -354,9 +371,14 @@ const CanvasWorkspace: React.FC = () => {
     try {
       const dir = await fsAdapter.selectProjectDirectory();
       if (!dir) return;
-      setProjectDir(dir);
+      // 先读取再绑定：读取/解析失败或结构异常时不绑定，绝不覆盖已有 project.json
       const existing = await fsAdapter.loadProject(dir);
-      if (existing && existing.canvases?.length) {
+      if (existing && !isUsableProject(existing)) {
+        showToast(`该目录的 project.json 结构异常，已取消绑定以保护原文件：${dir}`);
+        return;
+      }
+      setProjectDir(dir);
+      if (existing) {
         loadProjectData(existing, dir);
         showToast(`已打开项目：${dir}`);
       } else {
@@ -370,17 +392,46 @@ const CanvasWorkspace: React.FC = () => {
   }, [loadProjectData, markSaved, setProjectDir, showToast]);
 
   const handleSaveProject = useCallback(async () => {
-    try {
-      let dir = projectDir;
-      if (fsAdapter.isDesktop() && !dir) {
-        dir = await fsAdapter.selectProjectDirectory();
-        if (!dir) return;
-        setProjectDir(dir);
+    const doSave = async (targetDir: string | null) => {
+      try {
+        const loc = await fsAdapter.saveProject(targetDir, useProjectStore.getState().project);
+        recordSavedNow();
+        markSaved();
+        showToast(`已保存至 ${loc}`);
+      } catch (err) {
+        showToast(`保存失败：${String(err)}`);
       }
-      const loc = await fsAdapter.saveProject(dir, useProjectStore.getState().project);
-      recordSavedNow();
-      markSaved();
-      showToast(`已保存至 ${loc}`);
+    };
+
+    try {
+      const dir = projectDir;
+      if (fsAdapter.isDesktop() && !dir) {
+        const picked = await fsAdapter.selectProjectDirectory();
+        if (!picked) return;
+        const existing = await fsAdapter.loadProject(picked).catch(() => 'unreadable' as const);
+        if (existing === 'unreadable' || (existing && !isUsableProject(existing))) {
+          showToast('该目录已有无法识别的 project.json，已取消保存以保护原文件');
+          return;
+        }
+        if (existing) {
+          setConfirmState({
+            title: '覆盖已有项目目录',
+            message: `该目录已存在项目「${existing.name}」。确认用当前画布覆盖吗？（原文件将自动备份为 project.json.bak）`,
+            confirmLabel: '确认覆盖保存',
+            danger: true,
+            onConfirm: () => {
+              setConfirmState(null);
+              setProjectDir(picked);
+              void doSave(picked);
+            }
+          });
+          return;
+        }
+        setProjectDir(picked);
+        await doSave(picked);
+        return;
+      }
+      await doSave(dir);
     } catch (err) {
       showToast(`保存失败：${String(err)}`);
     }
@@ -761,15 +812,19 @@ const CanvasWorkspace: React.FC = () => {
     updatePrefs({ sidebarRightOpen: !prefs.sidebarRightOpen });
   }, [prefs.sidebarRightOpen, updatePrefs]);
 
-  const canSmartPaste =
-    viewMode === 'canvas' &&
-    !tableModalState &&
-    !searchOpen &&
-    !snapshotsOpen &&
-    !exportPreview &&
-    !aiSettingsOpen &&
-    !settingsOpen &&
-    !importModalOpen;
+  const editorModalOpen = Boolean(tableModalState || markdownModalState);
+  const anyModalOpen = Boolean(
+    editorModalOpen ||
+      confirmState ||
+      searchOpen ||
+      snapshotsOpen ||
+      exportPreview ||
+      aiSettingsOpen ||
+      settingsOpen ||
+      importModalOpen
+  );
+
+  const canSmartPaste = viewMode === 'canvas' && !anyModalOpen && !edgeQuickEdit;
 
   useCanvasPaste({
     enabled: canSmartPaste,
@@ -800,6 +855,8 @@ const CanvasWorkspace: React.FC = () => {
 
   useCanvasShortcuts({
     viewMode,
+    modalOpen: anyModalOpen,
+    editorModalOpen,
     onEscape: handleShortcutEscape,
     onToggleSearch: handleToggleSearch,
     onSave: handleSaveProject,

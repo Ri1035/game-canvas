@@ -10,7 +10,9 @@ describe('agentBridge & unconfigured AI defaults', () => {
     expect(prompt).toContain('PROTOCOL.md');
     expect(prompt).toContain('state.json');
     expect(prompt).toContain('inbox\\001_任务名.json');
-    expect(prompt).toContain('processed\\<同名>.result.json');
+    expect(prompt).toContain('processed\\');
+    expect(prompt).toContain('*__<同名>.result.json');
+    expect(AGENT_BRIDGE_PROTOCOL_MD).toContain('lintCount');
     expect(prompt).toContain('locked: true');
     expect(prompt).toContain('Ctrl+Z');
   });

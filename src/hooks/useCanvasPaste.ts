@@ -34,7 +34,16 @@ export function useCanvasPaste({
     const onPaste = (e: ClipboardEvent) => {
       if (!enabled) return;
       const target = e.target as HTMLElement | null;
-      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)) return;
+      if (
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable ||
+          Boolean(target.closest('[contenteditable="true"]')))
+      ) {
+        return;
+      }
 
       const items = Array.from(e.clipboardData?.items ?? []);
       const rect = canvasRef.current?.getBoundingClientRect();

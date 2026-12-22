@@ -8,6 +8,7 @@ import {
   type NodeCategory
 } from '../types/schema';
 import { useProjectStore } from '../store/useProjectStore';
+import { isGroupNode, sortNodesParentsFirst } from './groupUtils';
 
 const uid = () => Math.random().toString(36).slice(2, 9);
 
@@ -191,7 +192,7 @@ export function parseMarkdownToNodes(markdown: string, sourceFile = 'import.md')
         cursor += 1;
         continue;
       }
-      const metaMatch = trimmed.match(/^-\s+\*\*(ID|Type|Status|Locked|Canvas|Inputs|Outputs|PortalTo)\*\*:\s*(.*)$/i);
+      const metaMatch = trimmed.match(/^-\s+\*\*(ID|Type|Status|Group|Locked|Canvas|Inputs|Outputs|PortalTo)\*\*:\s*(.*)$/i);
       if (!metaMatch) break;
       const key = metaMatch[1].toLowerCase();
       const val = metaMatch[2].trim().replace(/^`|`$/g, '');
@@ -280,7 +281,11 @@ function inferStatusFromSection(heading: string, body: string): DevStatus {
  * Fallback importer for existing game design Markdown docs that do not yet contain <!-- node:ID --> anchors.
  * Splits sections by `## ` headings and infers category, status, and red-line lock markers.
  */
-export function parseMarkdownByHeadings(markdown: string, sourceFile = 'import.md'): ParsedMarkdownNode[] {
+export function parseMarkdownByHeadings(
+  markdown: string,
+  sourceFile = 'import.md',
+  sharedCounters?: Map<string, number>
+): ParsedMarkdownNode[] {
   const normalized = markdown.replace(/\r\n/g, '\n').replace(/\r/g, '\n');
   const lines = normalized.split('\n');
   const docTitle =
@@ -308,7 +313,7 @@ export function parseMarkdownByHeadings(markdown: string, sourceFile = 'import.m
     sections.push({ heading: currentHeading, lines: currentLines });
   }
 
-  const counters = new Map<string, number>();
+  const counters = sharedCounters ?? new Map<string, number>();
   const nodes: ParsedMarkdownNode[] = [];
 
   for (const sec of sections) {
@@ -367,12 +372,26 @@ export function buildMarkdownImportPlan(
   let parsedNodes: ParsedMarkdownNode[] = [];
   let usedHeadingSplit = false;
 
+  const existingIds = new Set<string>();
+  const headingCounters = new Map<string, number>();
+  useProjectStore.getState().project.canvases.forEach(c => {
+    c.nodes.forEach(n => {
+      existingIds.add(n.data.shortId);
+      const impMatch = n.data.shortId.match(/^IMP-([A-Z]+)-(\d+)$/);
+      if (impMatch) {
+        const prefix = impMatch[1];
+        const num = parseInt(impMatch[2], 10);
+        headingCounters.set(prefix, Math.max(headingCounters.get(prefix) ?? 0, num));
+      }
+    });
+  });
+
   files.forEach(file => {
     const anchored = parseMarkdownToNodes(file.content, file.fileName);
     if (anchored.length > 0) {
       parsedNodes.push(...anchored);
     } else if (allowHeadingSplit) {
-      const byHeadings = parseMarkdownByHeadings(file.content, file.fileName);
+      const byHeadings = parseMarkdownByHeadings(file.content, file.fileName, headingCounters);
       if (byHeadings.length > 0) {
         usedHeadingSplit = true;
         parsedNodes.push(...byHeadings);
@@ -384,11 +403,6 @@ export function buildMarkdownImportPlan(
   const dedupedMap = new Map<string, ParsedMarkdownNode>();
   parsedNodes.forEach(n => dedupedMap.set(n.shortId, n));
   const uniqueNodes = Array.from(dedupedMap.values());
-
-  const existingIds = new Set<string>();
-  useProjectStore.getState().project.canvases.forEach(c => {
-    c.nodes.forEach(n => existingIds.add(n.data.shortId));
-  });
 
   const toUpdate: ParsedMarkdownNode[] = [];
   const toAdd: ParsedMarkdownNode[] = [];
@@ -419,6 +433,7 @@ export function applyMarkdownImport(plan: MarkdownImportPlan): MarkdownImportRes
 
   const canvases = store.project.canvases.map(canvas => {
     const nextNodes = canvas.nodes.map(node => {
+      if (isGroupNode(node) || node.data.portalTarget) return node;
       const incoming = updateMap.get(node.data.shortId);
       if (!incoming) return node;
       updated += 1;
@@ -489,7 +504,7 @@ export function applyMarkdownImport(plan: MarkdownImportPlan): MarkdownImportRes
         updatedAt: now
       }
     };
-    targetCanvas.nodes = [...targetCanvas.nodes, newNode];
+    targetCanvas.nodes = sortNodesParentsFirst([...targetCanvas.nodes, newNode]);
     added += 1;
   });
 

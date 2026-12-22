@@ -6,7 +6,8 @@ import {
   renderMarkdownTable,
   toMermaidId
 } from '../utils/markdownExporter';
-import { parseMarkdownByHeadings, parseMarkdownToNodes } from '../utils/markdownImporter';
+import { buildMarkdownImportPlan, parseMarkdownByHeadings, parseMarkdownToNodes } from '../utils/markdownImporter';
+import { useProjectStore } from '../store/useProjectStore';
 import type { ProjectData } from '../types/schema';
 
 describe('markdown export & import sync', () => {
@@ -188,5 +189,78 @@ describe('markdown export & import sync', () => {
     expect(truncated).toContain('| b | 2 |');
     expect(truncated).not.toContain('| c | 3 |');
     expect(truncated).toContain('其余 1 行');
+  });
+
+  it('parses - **Group** metadata without leaking into body, deduplicates Mermaid subgraph IDs, and keeps multi-file heading splits unique', () => {
+    const project: ProjectData = {
+      version: '2.9',
+      name: '分组与多文件导入测试',
+      updatedAt: '2026-12-23T00:00:00.000Z',
+      activeCanvasId: 'c1',
+      canvases: [
+        {
+          id: 'c1',
+          name: '战斗系统',
+          nodes: [
+            {
+              id: 'grp_1',
+              type: 'groupNode',
+              position: { x: 0, y: 0 },
+              style: { width: 480, height: 320 },
+              data: {
+                shortId: 'MECH-01', // 故意与业务节点撞名，验证 Mermaid subgraph 去重
+                title: '核心分组',
+                category: 'note',
+                status: 'draft',
+                isGroup: true,
+                blocks: [],
+                ports: [],
+                updatedAt: '2026-12-23T00:00:00.000Z'
+              }
+            },
+            {
+              id: 'n1',
+              type: 'gameNode',
+              parentId: 'grp_1',
+              position: { x: 20, y: 60 },
+              data: {
+                shortId: 'MECH-01',
+                title: '连招判定',
+                category: 'mechanic',
+                status: 'finalized',
+                blocks: [{ id: 'b1', kind: 'markdown', title: '规则', content: '三段连招' }],
+                ports: [],
+                updatedAt: '2026-12-23T00:00:00.000Z'
+              }
+            }
+          ],
+          edges: []
+        }
+      ]
+    };
+
+    const exported = buildAgentExportPackage(project);
+    const canvasMd = exported.files['战斗系统.md'];
+    expect(canvasMd).toContain('subgraph grp_MECH_01["核心分组"]');
+    expect(canvasMd).toContain('- **Group**: 核心分组');
+
+    // 反向解析导出的带 Group 元数据文档，正文绝不能混入 - **Group** / - **Canvas** / - **Inputs**
+    const parsedBack = parseMarkdownToNodes(canvasMd, '战斗系统.md');
+    expect(parsedBack).toHaveLength(1);
+    expect(parsedBack[0].blocks).toHaveLength(1);
+    expect(parsedBack[0].blocks[0].kind === 'markdown' ? parsedBack[0].blocks[0].content : '').toBe('三段连招');
+
+    // 多文件无锚点同时导入：跨文件分配唯一 IMP-* ID，不互相覆盖
+    useProjectStore.getState().loadProjectData(project, null);
+    const plan = buildMarkdownImportPlan(
+      [
+        { fileName: 'doc_a.md', content: '# 文档 A\n\n## 战斗伤害公式\n暴击系数 1.5\n' },
+        { fileName: 'doc_b.md', content: '# 文档 B\n\n## 技能冷却机制\n冷却时间 5 秒\n' }
+      ],
+      { allowHeadingSplit: true }
+    );
+    expect(plan.usedHeadingSplit).toBe(true);
+    expect(plan.parsedNodes).toHaveLength(2);
+    expect(new Set(plan.parsedNodes.map(n => n.shortId)).size).toBe(2);
   });
 });

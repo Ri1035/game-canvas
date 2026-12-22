@@ -58,6 +58,16 @@ async function hydrateProjectAssets(dirPath: string, project: ProjectData): Prom
   return project;
 }
 
+/** 校验读取到的 project.json 结构是否可安全载入（防止异常文件被默认项目自动保存覆盖）。 */
+export function isUsableProject(data: unknown): data is ProjectData {
+  if (!data || typeof data !== 'object') return false;
+  const canvases = (data as { canvases?: unknown }).canvases;
+  if (!Array.isArray(canvases) || canvases.length === 0) return false;
+  return canvases.every(
+    c => c && typeof c === 'object' && Array.isArray((c as { nodes?: unknown }).nodes) && Array.isArray((c as { edges?: unknown }).edges)
+  );
+}
+
 export const fsAdapter = {
   isDesktop(): boolean {
     return isTauri();

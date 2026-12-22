@@ -5,7 +5,7 @@ export const AGENT_BRIDGE_PROTOCOL_MD = `# 节点地图-KOKA Agent 协作信箱�
 ## 目录结构
 - \`state.json\`：当前打开画布的实时项目状态快照（软件自动更新，只读参考，已剥离图片 base64）。
 - \`inbox/\`：将 JSON 指令文件写入此目录（如 \`001_add_shop.json\`），软件会在 ~1.2 秒内自动读取并热应用到画布。
-- \`processed/\`：已执行的指令归档及 \`*.result.json\` 执行回执（含 \`ok\` / \`stats\` / \`skippedLocked\` / \`lintIssues\`）。
+- \`processed/\`：已执行的指令归档及 \`<时间戳>__<同名>.result.json\` 执行回执（含 \`ok\` / \`stats\` / \`skippedLocked\` / \`lintCount\`）。
 
 ## 支持的指令格式
 
@@ -62,7 +62,7 @@ export function buildAgentConnectPrompt(projectDir: string | null): string {
     '',
     '后续修改画布规则：',
     `- 通过写入 UTF-8 JSON 到 ${bridgeDir}\\inbox\\001_任务名.json 下发补丁（支持 create_nodes / update_nodes / delete_nodes / create_edges / delete_edges / auto_layout，外层可带 "reply" 和 "patch"）。`,
-    `- 写入后等待约 1.5~2 秒，读取 ${bridgeDir}\\processed\\<同名>.result.json 查看 ok、stats、skippedLocked 与 lintCount。`,
+    `- 写入后等待约 2 秒（含写入稳定窗口），在 ${bridgeDir}\\processed\\ 下读取最新匹配的 *__<同名>.result.json 查看 ok、stats、skippedLocked 与 lintCount。`,
     '- 软件打开期间不要直接改写 project.json，全部经由 inbox/ 投递，以便自动创建 .snapshots/agent_before_*.json 快照并支持单步 Ctrl+Z 撤回。',
     '- 标记为 locked: true 的红线节点受保护，不要尝试覆盖或删除（补丁会自动跳过）。'
   ].join('\n');

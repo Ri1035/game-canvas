@@ -1,11 +1,85 @@
+use futures_util::future::{select, Either};
+use futures_util::task::AtomicWaker;
 use futures_util::StreamExt;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
+use std::future::Future;
+use std::pin::{pin, Pin};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
+use std::task::{Context, Poll};
 use std::time::Duration;
 use tauri::ipc::Channel;
 use tauri::State;
+
+const MAX_SSE_LINE_BYTES: usize = 2 * 1024 * 1024;
+const STREAM_READ_TIMEOUT_SECS: u64 = 60;
+
+/// 可即时唤醒等待中的 Future 的轻量取消信号，确保点击「停止」可立刻打断卡死的网络请求或 SSE 读流。
+pub struct CancelSignal {
+    cancelled: AtomicBool,
+    waker: AtomicWaker,
+}
+
+impl CancelSignal {
+    pub fn new() -> Self {
+        Self {
+            cancelled: AtomicBool::new(false),
+            waker: AtomicWaker::new(),
+        }
+    }
+
+    pub fn cancel(&self) {
+        self.cancelled.store(true, Ordering::SeqCst);
+        self.waker.wake();
+    }
+
+    pub fn is_cancelled(&self) -> bool {
+        self.cancelled.load(Ordering::SeqCst)
+    }
+
+    pub fn wait(&self) -> CancelFuture<'_> {
+        CancelFuture { signal: self }
+    }
+}
+
+pub struct CancelFuture<'a> {
+    signal: &'a CancelSignal,
+}
+
+impl Future for CancelFuture<'_> {
+    type Output = ();
+
+    fn poll(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Self::Output> {
+        if self.signal.is_cancelled() {
+            return Poll::Ready(());
+        }
+        self.signal.waker.register(cx.waker());
+        if self.signal.is_cancelled() {
+            Poll::Ready(())
+        } else {
+            Poll::Pending
+        }
+    }
+}
+
+async fn race_cancel<F, T>(fut: F, signal: Option<&CancelSignal>) -> Result<T, String>
+where
+    F: Future<Output = T>,
+{
+    let Some(sig) = signal else {
+        return Ok(fut.await);
+    };
+    if sig.is_cancelled() {
+        return Err("已取消流式输出".to_string());
+    }
+    let fut = pin!(fut);
+    let cancel = pin!(sig.wait());
+    match select(fut, cancel).await {
+        Either::Left((val, _)) => Ok(val),
+        Either::Right(((), _)) => Err("已取消流式输出".to_string()),
+    }
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -48,7 +122,7 @@ fn is_loopback_url(url: &str) -> bool {
         .strip_prefix("http://")
         .or_else(|| lower.strip_prefix("https://"))
         .unwrap_or("");
-    let host_port = rest.split('/').next().unwrap_or("");
+    let host_port = rest.split(['/', '?', '#']).next().unwrap_or("");
     host_port == "localhost"
         || host_port.starts_with("localhost:")
         || host_port == "127.0.0.1"
@@ -64,7 +138,7 @@ pub struct AiRuntimeState {
     local_chat_client: reqwest::Client,
     stream_client: reqwest::Client,
     local_stream_client: reqwest::Client,
-    active_streams: Mutex<HashMap<String, Arc<AtomicBool>>>,
+    active_streams: Mutex<HashMap<String, Arc<CancelSignal>>>,
 }
 
 impl AiRuntimeState {
@@ -89,11 +163,13 @@ impl AiRuntimeState {
             .map_err(|e| format!("初始化本地对话客户端失败: {e}"))?;
         let stream_client = reqwest::Client::builder()
             .connect_timeout(Duration::from_secs(20))
+            .read_timeout(Duration::from_secs(STREAM_READ_TIMEOUT_SECS))
             .build()
             .map_err(|e| format!("初始化流式客户端失败: {e}"))?;
         let local_stream_client = reqwest::Client::builder()
             .no_proxy()
             .connect_timeout(Duration::from_secs(20))
+            .read_timeout(Duration::from_secs(STREAM_READ_TIMEOUT_SECS))
             .build()
             .map_err(|e| format!("初始化本地流式客户端失败: {e}"))?;
 
@@ -132,18 +208,18 @@ impl AiRuntimeState {
         }
     }
 
-    pub fn register_stream(&self, request_id: &str) -> Arc<AtomicBool> {
-        let flag = Arc::new(AtomicBool::new(false));
+    pub fn register_stream(&self, request_id: &str) -> Arc<CancelSignal> {
+        let signal = Arc::new(CancelSignal::new());
         if let Ok(mut map) = self.active_streams.lock() {
-            map.insert(request_id.to_string(), Arc::clone(&flag));
+            map.insert(request_id.to_string(), Arc::clone(&signal));
         }
-        flag
+        signal
     }
 
     pub fn cancel_stream(&self, request_id: &str) -> bool {
         if let Ok(map) = self.active_streams.lock() {
-            if let Some(flag) = map.get(request_id) {
-                flag.store(true, Ordering::SeqCst);
+            if let Some(signal) = map.get(request_id) {
+                signal.cancel();
                 return true;
             }
         }
@@ -218,19 +294,16 @@ where
     let cancel_pair = request_id
         .filter(|id| !id.trim().is_empty())
         .map(|id| {
-            let flag = state.register_stream(&id);
+            let signal = state.register_stream(&id);
             let guard = StreamRegistrationGuard {
                 state,
                 request_id: id,
             };
-            (flag, guard)
+            (signal, guard)
         });
 
-    let is_cancelled = || {
-        cancel_pair
-            .as_ref()
-            .is_some_and(|(flag, _)| flag.load(Ordering::SeqCst))
-    };
+    let cancel_sig = cancel_pair.as_ref().map(|(sig, _)| sig.as_ref());
+    let is_cancelled = || cancel_sig.is_some_and(|sig| sig.is_cancelled());
 
     let url = normalize_openai_endpoint(base_url, "chat/completions")?;
     let payload = serde_json::json!({
@@ -245,9 +318,8 @@ where
         req = req.bearer_auth(api_key.trim());
     }
 
-    let resp = req
-        .send()
-        .await
+    let resp = race_cancel(req.send(), cancel_sig)
+        .await?
         .map_err(|e| format!("请求模型接口失败 ({url}): {e}"))?;
 
     if is_cancelled() {
@@ -269,9 +341,8 @@ where
     }
 
     if content_type.contains("application/json") {
-        let body = resp
-            .text()
-            .await
+        let body = race_cancel(resp.text(), cancel_sig)
+            .await?
             .map_err(|e| format!("读取模型响应失败: {e}"))?;
         let parsed: serde_json::Value =
             serde_json::from_str(&body).map_err(|e| format!("解析模型响应 JSON 失败: {e}"))?;
@@ -293,7 +364,7 @@ where
     let mut saw_sse = false;
     let mut raw_fallback: Vec<u8> = Vec::new();
 
-    while let Some(item) = stream.next().await {
+    while let Some(item) = race_cancel(stream.next(), cancel_sig).await? {
         if is_cancelled() {
             return Err("已取消流式输出".to_string());
         }
@@ -302,6 +373,9 @@ where
             raw_fallback.extend_from_slice(&chunk);
         }
         line_buf.extend_from_slice(&chunk);
+        if line_buf.len() > MAX_SSE_LINE_BYTES && !line_buf.contains(&b'\n') {
+            return Err("流式响应单行超过 2 MiB 上限，已中止读取".to_string());
+        }
         while let Some(pos) = line_buf.iter().position(|&b| b == b'\n') {
             let line_bytes: Vec<u8> = line_buf.drain(..=pos).collect();
             let line = String::from_utf8_lossy(&line_bytes);
@@ -374,7 +448,8 @@ pub async fn ai_list_models(
         .map_err(|e| format!("读取模型列表响应失败: {e}"))?;
 
     if !status.is_success() {
-        return Err(format!("模型服务返回错误 {status}: {body}"));
+        let preview: String = body.chars().take(400).collect();
+        return Err(format!("模型服务返回错误 {status}: {preview}"));
     }
 
     let parsed: serde_json::Value =
@@ -518,12 +593,70 @@ mod tests {
     #[test]
     fn stream_cancel_flag_lifecycle() {
         let state = AiRuntimeState::new().unwrap();
-        let flag = state.register_stream("req_1");
-        assert!(!flag.load(Ordering::SeqCst));
+        let signal = state.register_stream("req_1");
+        assert!(!signal.is_cancelled());
         assert!(state.cancel_stream("req_1"));
-        assert!(flag.load(Ordering::SeqCst));
+        assert!(signal.is_cancelled());
         state.unregister_stream("req_1");
         assert!(!state.cancel_stream("req_1"));
+    }
+
+    #[test]
+    fn integration_sse_stream_cancel_interrupts_stalled_server() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let (done_tx, done_rx) = std::sync::mpsc::channel::<()>();
+
+        let server = thread::spawn(move || {
+            let (mut sock, _) = listener.accept().unwrap();
+            read_http_request(&mut sock);
+            let headers = "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n";
+            let _ = sock.write_all(headers.as_bytes());
+            let _ = sock.write_all(b"data: {\"choices\":[{\"delta\":{\"content\":\"first\"}}]}\n\n");
+            let _ = sock.flush();
+            // 模拟上游卡死不发后续帧，直到测试结束或连接关闭
+            let _ = done_rx.recv_timeout(Duration::from_secs(5));
+        });
+
+        let state = Arc::new(AiRuntimeState::new().unwrap());
+        let state_for_cancel = Arc::clone(&state);
+        let cancel_thread = thread::spawn(move || {
+            thread::sleep(Duration::from_millis(80));
+            state_for_cancel.cancel_stream("sse_stall_1");
+        });
+
+        let base_url = format!("http://{addr}/v1");
+        let msgs = vec![ChatMessage {
+            role: "user".to_string(),
+            content: "stall test".to_string(),
+        }];
+
+        let started = std::time::Instant::now();
+        let mut received = Vec::new();
+        let res = tauri::async_runtime::block_on(execute_chat_completion_stream(
+            &state,
+            &base_url,
+            "",
+            "local-test",
+            &msgs,
+            0.3,
+            Some("sse_stall_1".to_string()),
+            |ev| {
+                if let StreamChunkEvent::Delta(d) = ev {
+                    received.push(d);
+                }
+            },
+        ));
+        let elapsed = started.elapsed();
+
+        let _ = done_tx.send(());
+        let _ = cancel_thread.join();
+        let _ = server.join();
+
+        assert!(res.is_err());
+        assert_eq!(received, vec!["first".to_string()]);
+        assert!(elapsed < Duration::from_millis(1500), "cancel took too long: {elapsed:?}");
+        assert!(!state.cancel_stream("sse_stall_1"));
     }
 
     #[test]

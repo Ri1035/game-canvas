@@ -1,9 +1,11 @@
 use base64::engine::general_purpose::STANDARD as BASE64_STANDARD;
 use base64::Engine;
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Component, Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::Mutex;
 use std::time::{SystemTime, UNIX_EPOCH};
 use tauri::{AppHandle, Manager};
 
@@ -17,6 +19,47 @@ pub const SNAPSHOTS_DIR: &str = ".snapshots";
 pub const AGENT_BRIDGE_DIR: &str = ".agent_bridge";
 pub const AGENT_BRIDGE_INBOX: &str = "inbox";
 pub const AGENT_BRIDGE_PROCESSED: &str = "processed";
+pub const PROJECT_BACKUP_FILE: &str = "project.json.bak";
+pub const AGENT_BRIDGE_MAX_FILE_BYTES: u64 = 2 * 1024 * 1024;
+pub const AGENT_BRIDGE_SETTLE_MS: u128 = 800;
+
+static TMP_COUNTER: AtomicU64 = AtomicU64::new(0);
+
+/// 已授权的项目目录白名单：只有经目录选择框选中或上次记忆的目录才允许读写。
+#[derive(Default)]
+pub struct AuthorizedDirs {
+    dirs: Mutex<HashSet<PathBuf>>,
+}
+
+impl AuthorizedDirs {
+    fn canonical_key(path: &Path) -> Option<PathBuf> {
+        path.canonicalize().ok()
+    }
+
+    pub fn authorize(&self, path: &Path) {
+        if let Some(key) = Self::canonical_key(path) {
+            if let Ok(mut guard) = self.dirs.lock() {
+                guard.insert(key);
+            }
+        }
+    }
+
+    pub fn ensure(&self, dir_path: &str) -> Result<PathBuf, String> {
+        let path = PathBuf::from(dir_path);
+        let key = Self::canonical_key(&path)
+            .ok_or_else(|| format!("项目目录不存在或无法访问: {dir_path}"))?;
+        let allowed = self
+            .dirs
+            .lock()
+            .map(|guard| guard.contains(&key))
+            .unwrap_or(false);
+        if allowed {
+            Ok(path)
+        } else {
+            Err(format!("未授权的项目目录，请通过「打开/切换目录」重新选择: {dir_path}"))
+        }
+    }
+}
 
 fn default_close_to_tray() -> bool {
     true
@@ -233,25 +276,26 @@ pub fn atomic_write_bytes(target: &Path, bytes: &[u8]) -> Result<(), String> {
         .ok_or_else(|| "目标路径缺少父目录".to_string())?;
     fs::create_dir_all(parent).map_err(|e| format!("创建目录失败: {e}"))?;
     let tmp_name = format!(
-        ".{}.{}.tmp",
+        ".{}.{}.{}.tmp",
         target
             .file_name()
             .and_then(|n| n.to_str())
             .unwrap_or("file"),
-        unix_ms_now()
+        unix_ms_now(),
+        TMP_COUNTER.fetch_add(1, Ordering::Relaxed)
     );
     let tmp_path = parent.join(tmp_name);
     fs::write(&tmp_path, bytes).map_err(|e| format!("写入临时文件失败: {e}"))?;
-    if let Err(err) = fs::rename(&tmp_path, target) {
-        if target.exists() {
-            let _ = fs::remove_file(target);
-            fs::rename(&tmp_path, target).map_err(|e| {
+    // std::fs::rename 在 Windows 上会替换已存在的目标文件；失败时保留原文件与临时文件，绝不先删目标
+    if let Err(first_err) = fs::rename(&tmp_path, target) {
+        std::thread::sleep(std::time::Duration::from_millis(60));
+        if let Err(second_err) = fs::rename(&tmp_path, target) {
+            if !target.exists() {
                 let _ = fs::remove_file(&tmp_path);
-                format!("替换目标文件失败: {e} ({err})")
-            })?;
-        } else {
-            let _ = fs::remove_file(&tmp_path);
-            return Err(format!("移动临时文件失败: {err}"));
+            }
+            return Err(format!(
+                "替换目标文件失败（原文件未改动）: {second_err} ({first_err})"
+            ));
         }
     }
     Ok(())
@@ -259,6 +303,18 @@ pub fn atomic_write_bytes(target: &Path, bytes: &[u8]) -> Result<(), String> {
 
 pub fn atomic_write_text(target: &Path, content: &str) -> Result<(), String> {
     atomic_write_bytes(target, content.as_bytes())
+}
+
+/// 写入 project.json 前把上一版内容备份为 project.json.bak（内容相同则跳过）。
+pub fn write_project_with_backup(dir: &Path, json_string: &str) -> Result<PathBuf, String> {
+    let file = dir.join(PROJECT_FILE);
+    if let Ok(previous) = fs::read(&file) {
+        if !previous.is_empty() && previous != json_string.as_bytes() {
+            let _ = atomic_write_bytes(&dir.join(PROJECT_BACKUP_FILE), &previous);
+        }
+    }
+    atomic_write_text(&file, json_string)?;
+    Ok(file)
 }
 
 pub fn config_file_path(app: &AppHandle, file_name: &str) -> Result<PathBuf, String> {
@@ -439,6 +495,13 @@ pub fn write_agent_bridge_state_file(dir_path: &Path, state_json: &str) -> Resul
 }
 
 pub fn poll_agent_bridge_inbox_dir(dir_path: &Path) -> Result<Vec<AgentBridgeCommand>, String> {
+    poll_agent_bridge_inbox_dir_with_settle(dir_path, AGENT_BRIDGE_SETTLE_MS)
+}
+
+pub fn poll_agent_bridge_inbox_dir_with_settle(
+    dir_path: &Path,
+    settle_ms: u128,
+) -> Result<Vec<AgentBridgeCommand>, String> {
     let inbox = dir_path.join(AGENT_BRIDGE_DIR).join(AGENT_BRIDGE_INBOX);
     if !inbox.exists() {
         return Ok(Vec::new());
@@ -456,6 +519,25 @@ pub fn poll_agent_bridge_inbox_dir(dir_path: &Path) -> Result<Vec<AgentBridgeCom
         let name = item.file_name().to_string_lossy().to_string();
         if name.starts_with('.') {
             continue;
+        }
+        let meta = match item.metadata() {
+            Ok(m) => m,
+            Err(_) => continue,
+        };
+        if meta.len() > AGENT_BRIDGE_MAX_FILE_BYTES {
+            continue;
+        }
+        // 最近 settle_ms 内仍在写入的文件先跳过，避免读到半个 JSON 被当作失败归档
+        if settle_ms > 0 {
+            let still_writing = meta
+                .modified()
+                .ok()
+                .and_then(|t| SystemTime::now().duration_since(t).ok())
+                .map(|age| age.as_millis() < settle_ms)
+                .unwrap_or(false);
+            if still_writing {
+                continue;
+            }
         }
         file_names.push(name);
     }
@@ -487,10 +569,12 @@ pub fn complete_agent_bridge_cmd(
     let archived_name = format!("{}__{}", unix_ms_now(), safe_name);
     let dst = processed.join(&archived_name);
     if src.exists() {
-        let _ = fs::rename(&src, &dst).or_else(|_| {
-            fs::copy(&src, &dst)?;
-            fs::remove_file(&src)
-        });
+        fs::rename(&src, &dst)
+            .or_else(|_| {
+                fs::copy(&src, &dst)?;
+                fs::remove_file(&src)
+            })
+            .map_err(|e| format!("归档 Agent 指令失败: {e}"))?;
     }
     let result_path = processed.join(format!("{archived_name}.result.json"));
     atomic_write_text(&result_path, result_json)?;
@@ -594,19 +678,66 @@ mod tests {
             .join(AGENT_BRIDGE_INBOX)
             .join("001_patch.json");
         fs::write(&cmd_file, "{\"patch\":{\"auto_layout\":\"LR\"}}").unwrap();
-        let polled = poll_agent_bridge_inbox_dir(&base).unwrap();
+        // 刚落盘的文件在默认 settle 窗口内被跳过，防止读到半截 JSON
+        assert!(poll_agent_bridge_inbox_dir(&base).unwrap().is_empty());
+        // 稳定后（settle_ms = 0）可正常读出
+        let polled = poll_agent_bridge_inbox_dir_with_settle(&base, 0).unwrap();
         assert_eq!(polled.len(), 1);
         assert_eq!(polled[0].file_name, "001_patch.json");
 
         assert!(complete_agent_bridge_cmd(&base, "../evil.json", "{}").is_err());
         complete_agent_bridge_cmd(&base, "001_patch.json", "{\"ok\":true}").unwrap();
         assert!(!cmd_file.exists());
-        assert!(poll_agent_bridge_inbox_dir(&base).unwrap().is_empty());
+        assert!(poll_agent_bridge_inbox_dir_with_settle(&base, 0).unwrap().is_empty());
 
         let processed_entries: Vec<_> = fs::read_dir(base.join(AGENT_BRIDGE_DIR).join(AGENT_BRIDGE_PROCESSED))
             .unwrap()
             .collect();
         assert_eq!(processed_entries.len(), 2);
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn authorized_dirs_only_allow_registered_paths() {
+        let base = temp_test_dir("auth");
+        let other = temp_test_dir("auth_other");
+        let auth = AuthorizedDirs::default();
+        assert!(auth.ensure(base.to_str().unwrap()).is_err());
+        auth.authorize(&base);
+        assert!(auth.ensure(base.to_str().unwrap()).is_ok());
+        assert!(auth.ensure(other.to_str().unwrap()).is_err());
+        assert!(auth.ensure("Z:/definitely/not/exist/koka").is_err());
+        let _ = fs::remove_dir_all(&base);
+        let _ = fs::remove_dir_all(&other);
+    }
+
+    #[test]
+    fn project_write_keeps_previous_backup() {
+        let base = temp_test_dir("backup");
+        write_project_with_backup(&base, "{\"v\":1}").unwrap();
+        assert!(!base.join(PROJECT_BACKUP_FILE).exists());
+        write_project_with_backup(&base, "{\"v\":2}").unwrap();
+        assert_eq!(fs::read_to_string(base.join(PROJECT_FILE)).unwrap(), "{\"v\":2}");
+        assert_eq!(fs::read_to_string(base.join(PROJECT_BACKUP_FILE)).unwrap(), "{\"v\":1}");
+        let leftovers = fs::read_dir(&base)
+            .unwrap()
+            .filter_map(|e| e.ok())
+            .filter(|e| e.file_name().to_string_lossy().ends_with(".tmp"))
+            .count();
+        assert_eq!(leftovers, 0);
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn agent_inbox_skips_oversized_files() {
+        let base = temp_test_dir("bridge_big");
+        init_agent_bridge_dir(&base, "{}", "#").unwrap();
+        let inbox = base.join(AGENT_BRIDGE_DIR).join(AGENT_BRIDGE_INBOX);
+        fs::write(inbox.join("big.json"), vec![b' '; (AGENT_BRIDGE_MAX_FILE_BYTES + 1) as usize]).unwrap();
+        fs::write(inbox.join("ok.json"), "{}").unwrap();
+        let polled = poll_agent_bridge_inbox_dir_with_settle(&base, 0).unwrap();
+        assert_eq!(polled.len(), 1);
+        assert_eq!(polled[0].file_name, "ok.json");
         let _ = fs::remove_dir_all(&base);
     }
 

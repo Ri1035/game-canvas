@@ -12,8 +12,10 @@ import {
 } from '../types/schema';
 import { useProjectStore } from '../store/useProjectStore';
 import { getLayoutedNodes } from '../utils/autoLayout';
+import { isGroupNode, sortNodesParentsFirst, ungroupAndRemoveGroup } from '../utils/groupUtils';
 import {
   hasPatchMutations,
+  sanitizePatch,
   type CanvasPatch,
   type PatchBlockInput
 } from './patchParser';
@@ -22,6 +24,7 @@ export {
   AGENT_SYSTEM_PROMPT,
   extractJsonPatch,
   hasPatchMutations,
+  sanitizePatch,
   type AgentPatchEnvelope,
   type CanvasPatch,
   type CreateEdgePatch,
@@ -171,7 +174,8 @@ export function findFreeNodePosition(
 /**
  * Applies a batch of graph patches onto the active canvas as a single undoable transaction.
  */
-export function applyCanvasPatch(patch: CanvasPatch): PatchApplyStats {
+export function applyCanvasPatch(rawPatch: CanvasPatch): PatchApplyStats {
+  const patch = sanitizePatch(rawPatch);
   const stats: PatchApplyStats = {
     createdNodes: 0,
     updatedNodes: 0,
@@ -237,6 +241,11 @@ export function applyCanvasPatch(patch: CanvasPatch): PatchApplyStats {
       removedIds.add(id);
     });
     const before = nodes.length;
+    // 分组框先解散（子节点还原为画布绝对坐标），避免子节点残留指向已删除父节点的 parentId
+    removedIds.forEach(id => {
+      const target = nodes.find(n => n.id === id);
+      if (target && isGroupNode(target)) nodes = ungroupAndRemoveGroup(nodes, id);
+    });
     nodes = nodes.filter(n => !removedIds.has(n.id));
     edges = edges.filter(e => !removedIds.has(e.source) && !removedIds.has(e.target));
     stats.deletedNodes = before - nodes.length;
@@ -282,6 +291,15 @@ export function applyCanvasPatch(patch: CanvasPatch): PatchApplyStats {
       if (node.data.portalTarget) return;
       if (node.data.locked) {
         stats.skippedLocked += 1;
+        return;
+      }
+      if (isGroupNode(node)) {
+        // 分组框仅允许改名，不接受类型/状态/内容块变更
+        const nextTitle = upd.title?.trim();
+        if (nextTitle) {
+          nodes[idx] = { ...node, data: { ...node.data, title: nextTitle, updatedAt: now } };
+          stats.updatedNodes += 1;
+        }
         return;
       }
       let blocks = [...node.data.blocks];
@@ -340,12 +358,15 @@ export function applyCanvasPatch(patch: CanvasPatch): PatchApplyStats {
     });
   }
 
-  // 5. Create edges
+  // 5. Create edges (reject group containers as edge endpoints)
   if (patch.create_edges?.length) {
     patch.create_edges.forEach(spec => {
       const sourceId = aliasToNodeId.get(spec.source);
       const targetId = aliasToNodeId.get(spec.target);
       if (!sourceId || !targetId || sourceId === targetId) return;
+      const srcNode = nodes.find(n => n.id === sourceId);
+      const dstNode = nodes.find(n => n.id === targetId);
+      if (!srcNode || !dstNode || isGroupNode(srcNode) || isGroupNode(dstNode)) return;
       const tpl =
         (spec.templateId && EDGE_TEMPLATES.find(t => t.id === spec.templateId)) || EDGE_TEMPLATES[0];
       const newEdge: GameEdge = {
@@ -363,12 +384,16 @@ export function applyCanvasPatch(patch: CanvasPatch): PatchApplyStats {
     });
   }
 
-  // 6. Auto layout
+  // 6. Auto layout & preserve parent-before-child ordering
   if (patch.auto_layout) {
     const dir = patch.auto_layout === 'TB' ? 'TB' : 'LR';
     nodes = getLayoutedNodes(nodes, edges, dir);
     stats.layouted = true;
   }
+  nodes = sortNodesParentsFirst(nodes);
+
+  const validNodeIds = new Set(nodes.map(n => n.id));
+  const validEdgeIds = new Set(edges.map(e => e.id));
 
   useProjectStore.setState(s => ({
     project: {
@@ -378,6 +403,8 @@ export function applyCanvasPatch(patch: CanvasPatch): PatchApplyStats {
       ),
       updatedAt: now
     },
+    selectedNodeId: s.selectedNodeId && validNodeIds.has(s.selectedNodeId) ? s.selectedNodeId : null,
+    selectedEdgeId: s.selectedEdgeId && validEdgeIds.has(s.selectedEdgeId) ? s.selectedEdgeId : null,
     dirty: true
   }));
 

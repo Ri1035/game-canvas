@@ -116,6 +116,13 @@ export const AssistantPanel: React.FC<AssistantPanelProps> = ({
   useEffect(() => {
     return () => {
       if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
+      // 卸载面板时中止正在进行的流式请求，避免悬空回调与连接泄漏
+      cancelledRef.current = true;
+      const reqId = activeRequestIdRef.current;
+      activeRequestIdRef.current = null;
+      if (reqId) void cancelAiStream(reqId);
+      abortRef.current?.abort();
+      abortRef.current = null;
     };
   }, []);
 
@@ -230,10 +237,13 @@ export const AssistantPanel: React.FC<AssistantPanelProps> = ({
         }
       ]);
     } finally {
-      abortRef.current = null;
-      activeRequestIdRef.current = null;
-      if (!cancelledRef.current) {
-        setBusy(false);
+      // 仅当仍是当前活跃请求时才复位引用，防止「停止后立刻重发」时旧请求清空新请求句柄
+      if (activeRequestIdRef.current === requestId) {
+        abortRef.current = null;
+        activeRequestIdRef.current = null;
+        if (!cancelledRef.current) {
+          setBusy(false);
+        }
       }
     }
   };

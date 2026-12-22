@@ -48,6 +48,131 @@ export interface AgentPatchEnvelope {
   patch: CanvasPatch;
 }
 
+const MAX_PATCH_ITEMS = 200;
+const MAX_TEXT_LEN = 200_000;
+const MAX_SHORT_ID_LEN = 32;
+const MAX_TABLE_ROWS = 2000;
+const MAX_TABLE_COLS = 64;
+
+type Loose = Record<string, unknown>;
+
+const isObj = (v: unknown): v is Loose => Boolean(v) && typeof v === 'object' && !Array.isArray(v);
+const asArray = (v: unknown): unknown[] => (Array.isArray(v) ? v.slice(0, MAX_PATCH_ITEMS) : []);
+const optStr = (v: unknown, max = MAX_TEXT_LEN): string | undefined => {
+  if (typeof v === 'string') return v.slice(0, max);
+  if (typeof v === 'number' || typeof v === 'boolean') return String(v).slice(0, max);
+  return undefined;
+};
+const cellStr = (v: unknown): string => {
+  if (v === null || v === undefined) return '';
+  return typeof v === 'object' ? JSON.stringify(v) : String(v);
+};
+const toRows = (v: unknown): string[][] =>
+  (Array.isArray(v) ? v.slice(0, MAX_TABLE_ROWS) : [])
+    .map(r => (Array.isArray(r) ? r.slice(0, MAX_TABLE_COLS).map(cellStr) : [cellStr(r)]));
+
+function sanitizeBlocks(v: unknown): PatchBlockInput[] | undefined {
+  if (!Array.isArray(v)) return undefined;
+  const out: PatchBlockInput[] = [];
+  asArray(v).forEach(b => {
+    if (!isObj(b)) return;
+    if (b.kind === 'markdown') {
+      out.push({ kind: 'markdown', title: optStr(b.title, 200), content: optStr(b.content) ?? '' });
+    } else if (b.kind === 'table' && Array.isArray(b.columns) && b.columns.length > 0) {
+      out.push({
+        kind: 'table',
+        title: optStr(b.title, 200),
+        columns: b.columns.slice(0, MAX_TABLE_COLS).map(cellStr),
+        rows: toRows(b.rows)
+      });
+    }
+  });
+  return out;
+}
+
+function sanitizePosition(v: unknown): { x: number; y: number } | undefined {
+  if (!isObj(v)) return undefined;
+  const x = Number(v.x);
+  const y = Number(v.y);
+  if (!Number.isFinite(x) || !Number.isFinite(y)) return undefined;
+  const clamp = (n: number) => Math.max(-1e6, Math.min(1e6, n));
+  return { x: clamp(x), y: clamp(y) };
+}
+
+/**
+ * 对模型或外部 Agent 产出的补丁做类型与体量清洗：非数组字段忽略、坐标必须是有限数、
+ * 文本与表格尺寸设上限，避免异常输入把画布渲染打崩。
+ */
+export function sanitizePatch(raw: unknown): CanvasPatch {
+  if (!isObj(raw)) return {};
+  const patch: CanvasPatch = {};
+
+  const createNodes = asArray(raw.create_nodes).filter(isObj).map(n => {
+    const ports = asArray(n.ports)
+      .filter(isObj)
+      .map(p => ({ side: p.side === 'in' ? ('in' as const) : ('out' as const), label: optStr(p.label, 80) ?? '' }));
+    const shortId = optStr(n.shortId, MAX_SHORT_ID_LEN)?.trim();
+    return {
+      tempId: optStr(n.tempId, 80),
+      category: optStr(n.category, 40),
+      title: optStr(n.title, 200) ?? '',
+      shortId: shortId || undefined,
+      status: optStr(n.status, 40),
+      position: sanitizePosition(n.position),
+      blocks: sanitizeBlocks(n.blocks),
+      ports: ports.length ? ports : undefined
+    } satisfies CreateNodePatch;
+  });
+  if (createNodes.length) patch.create_nodes = createNodes;
+
+  const updateNodes: UpdateNodePatch[] = [];
+  asArray(raw.update_nodes).filter(isObj).forEach(u => {
+    const target = optStr(u.target, 120);
+    if (!target) return;
+    const upd: UpdateNodePatch = { target };
+    const title = optStr(u.title, 200);
+    if (title !== undefined) upd.title = title;
+    const category = optStr(u.category, 40);
+    if (category !== undefined) upd.category = category;
+    const status = optStr(u.status, 40);
+    if (status !== undefined) upd.status = status;
+    const appendBlocks = sanitizeBlocks(u.appendBlocks);
+    if (appendBlocks?.length) upd.appendBlocks = appendBlocks;
+    if (isObj(u.replaceMarkdown) && optStr(u.replaceMarkdown.content) !== undefined) {
+      upd.replaceMarkdown = {
+        title: optStr(u.replaceMarkdown.title, 200),
+        content: optStr(u.replaceMarkdown.content) ?? ''
+      };
+    }
+    if (isObj(u.appendTableRows)) {
+      const rows = toRows(u.appendTableRows.rows);
+      if (rows.length) upd.appendTableRows = { tableTitle: optStr(u.appendTableRows.tableTitle, 200), rows };
+    }
+    updateNodes.push(upd);
+  });
+  if (updateNodes.length) patch.update_nodes = updateNodes;
+
+  const refList = (v: unknown) => asArray(v).map(x => optStr(x, 200)).filter((x): x is string => Boolean(x));
+  const deleteNodes = refList(raw.delete_nodes);
+  if (deleteNodes.length) patch.delete_nodes = deleteNodes;
+  const deleteEdges = refList(raw.delete_edges);
+  if (deleteEdges.length) patch.delete_edges = deleteEdges;
+
+  const createEdges: CreateEdgePatch[] = [];
+  asArray(raw.create_edges).filter(isObj).forEach(e => {
+    const source = optStr(e.source, 120);
+    const target = optStr(e.target, 120);
+    if (!source || !target) return;
+    createEdges.push({ source, target, label: optStr(e.label, 120), templateId: optStr(e.templateId, 40) });
+  });
+  if (createEdges.length) patch.create_edges = createEdges;
+
+  if (raw.auto_layout === 'LR' || raw.auto_layout === 'TB' || raw.auto_layout === true) {
+    patch.auto_layout = raw.auto_layout;
+  }
+  return patch;
+}
+
 export function extractJsonPatch(rawText: string): AgentPatchEnvelope {
   const stripped = rawText.replace(/<think>[\s\S]*?<\/think>/gi, '').trim();
 
@@ -65,7 +190,7 @@ export function extractJsonPatch(rawText: string): AgentPatchEnvelope {
       if (obj.patch && typeof obj.patch === 'object') {
         return {
           reply: typeof obj.reply === 'string' && obj.reply.trim() ? obj.reply.trim() : '已应用画布修改。',
-          patch: obj.patch
+          patch: sanitizePatch(obj.patch)
         };
       }
       if (
@@ -78,14 +203,7 @@ export function extractJsonPatch(rawText: string): AgentPatchEnvelope {
       ) {
         return {
           reply: typeof obj.reply === 'string' && obj.reply.trim() ? obj.reply.trim() : '已应用画布修改。',
-          patch: {
-            create_nodes: obj.create_nodes,
-            update_nodes: obj.update_nodes,
-            delete_nodes: obj.delete_nodes,
-            create_edges: obj.create_edges,
-            delete_edges: obj.delete_edges,
-            auto_layout: obj.auto_layout
-          }
+          patch: sanitizePatch(obj)
         };
       }
       return {

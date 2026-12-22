@@ -206,6 +206,9 @@ export const useProjectStore = create<ProjectStore>((set, get) => ({
     set({
       project: {
         ...data,
+        activeCanvasId: data.canvases.some(c => c.id === data.activeCanvasId)
+          ? data.activeCanvasId
+          : data.canvases[0]?.id ?? data.activeCanvasId,
         canvases: data.canvases.map(c => ({
           ...c,
           nodes: sortNodesParentsFirst(c.nodes)
@@ -381,15 +384,21 @@ export const useProjectStore = create<ProjectStore>((set, get) => ({
     });
   },
 
-  renameCanvas: (canvasId, name) =>
+  renameCanvas: (canvasId, name) => {
+    const clean = name.trim();
+    if (!clean) return;
+    const target = get().project.canvases.find(c => c.id === canvasId);
+    if (!target || target.name === clean) return;
+    get().pushHistory();
     set(s => ({
       project: {
         ...s.project,
-        canvases: s.project.canvases.map(c => (c.id === canvasId ? { ...c, name } : c)),
+        canvases: s.project.canvases.map(c => (c.id === canvasId ? { ...c, name: clean } : c)),
         updatedAt: new Date().toISOString()
       },
       dirty: true
-    })),
+    }));
+  },
 
   deleteCanvas: (canvasId) => {
     const s = get();
@@ -414,18 +423,54 @@ export const useProjectStore = create<ProjectStore>((set, get) => ({
 
   onNodesChange: (changes) => {
     const isContentMutation = changes.some(c => c.type !== 'select' && c.type !== 'dimensions');
-    set(s => ({
-      project: {
-        ...s.project,
-        canvases: s.project.canvases.map(c =>
-          c.id === s.project.activeCanvasId
-            ? { ...c, nodes: applyNodeChanges(changes, c.nodes) }
-            : c
-        ),
-        updatedAt: isContentMutation ? new Date().toISOString() : s.project.updatedAt
-      },
-      dirty: isContentMutation ? true : s.dirty
-    }));
+    set(s => {
+      const removedIds = new Set<string>();
+      const canvases = s.project.canvases.map(c => {
+        if (c.id !== s.project.activeCanvasId) return c;
+        const removeChanges = changes.filter(ch => ch.type === 'remove');
+        let workingNodes = c.nodes;
+        let remainingChanges = changes;
+        if (removeChanges.length > 0) {
+          const groupRemoveIds = new Set<string>();
+          removeChanges.forEach(ch => {
+            if (ch.type !== 'remove') return;
+            removedIds.add(ch.id);
+            const node = workingNodes.find(n => n.id === ch.id);
+            if (node && isGroupNode(node)) groupRemoveIds.add(ch.id);
+          });
+          if (groupRemoveIds.size > 0) {
+            groupRemoveIds.forEach(gid => {
+              workingNodes = ungroupAndRemoveGroup(workingNodes, gid);
+            });
+            remainingChanges = changes.filter(ch => !(ch.type === 'remove' && groupRemoveIds.has(ch.id)));
+          }
+        }
+        const applied = applyNodeChanges(remainingChanges, workingNodes);
+        const nextNodes = removedIds.size > 0 ? sortNodesParentsFirst(applied) : applied;
+        const nextEdges =
+          removedIds.size > 0
+            ? c.edges.filter(e => !removedIds.has(e.source) && !removedIds.has(e.target))
+            : c.edges;
+        return { ...c, nodes: nextNodes, edges: nextEdges };
+      });
+      const activeAfter = canvases.find(c => c.id === s.project.activeCanvasId);
+      const nextSelectedNodeId =
+        s.selectedNodeId && removedIds.has(s.selectedNodeId) ? null : s.selectedNodeId;
+      const nextSelectedEdgeId =
+        s.selectedEdgeId && activeAfter && !activeAfter.edges.some(e => e.id === s.selectedEdgeId)
+          ? null
+          : s.selectedEdgeId;
+      return {
+        project: {
+          ...s.project,
+          canvases,
+          updatedAt: isContentMutation ? new Date().toISOString() : s.project.updatedAt
+        },
+        selectedNodeId: nextSelectedNodeId,
+        selectedEdgeId: nextSelectedEdgeId,
+        dirty: isContentMutation ? true : s.dirty
+      };
+    });
   },
 
   onEdgesChange: (changes) => {
@@ -446,6 +491,10 @@ export const useProjectStore = create<ProjectStore>((set, get) => ({
 
   onConnect: (connection) => {
     if (!connection.source || !connection.target || connection.source === connection.target) return;
+    const active = get().project.canvases.find(c => c.id === get().project.activeCanvasId);
+    const srcNode = active?.nodes.find(n => n.id === connection.source);
+    const dstNode = active?.nodes.find(n => n.id === connection.target);
+    if (!srcNode || !dstNode || isGroupNode(srcNode) || isGroupNode(dstNode)) return;
     get().pushHistory();
     set(s => ({
       project: {
@@ -660,9 +709,15 @@ export const useProjectStore = create<ProjectStore>((set, get) => ({
   createPortalNode: (sourceCanvasId, sourceNodeId, targetCanvasId) => {
     const s = get();
     const srcCanvas = s.project.canvases.find(c => c.id === sourceCanvasId);
-    const srcNode = srcCanvas?.nodes.find(n => n.id === sourceNodeId);
+    const rawNode = srcCanvas?.nodes.find(n => n.id === sourceNodeId);
+    if (!rawNode || isGroupNode(rawNode)) return null;
+    // 若对已有代理节点发起代理，自动穿透至真实源节点，禁止套娃代理
+    const realCanvasId = rawNode.data.portalTarget ? rawNode.data.portalTarget.canvasId : sourceCanvasId;
+    const realNodeId = rawNode.data.portalTarget ? rawNode.data.portalTarget.nodeId : sourceNodeId;
+    const realSrcCanvas = s.project.canvases.find(c => c.id === realCanvasId);
+    const srcNode = realSrcCanvas?.nodes.find(n => n.id === realNodeId);
     const dstCanvas = s.project.canvases.find(c => c.id === targetCanvasId);
-    if (!srcNode || !dstCanvas || sourceCanvasId === targetCanvasId) return null;
+    if (!srcNode || isGroupNode(srcNode) || !dstCanvas || realCanvasId === targetCanvasId) return null;
 
     s.pushHistory();
     const offset = dstCanvas.nodes.length * 24;
@@ -678,7 +733,7 @@ export const useProjectStore = create<ProjectStore>((set, get) => ({
         status: srcNode.data.status,
         blocks: [],
         ports: [],
-        portalTarget: { canvasId: sourceCanvasId, nodeId: sourceNodeId },
+        portalTarget: { canvasId: realCanvasId, nodeId: realNodeId },
         updatedAt: now
       }
     };
@@ -908,27 +963,36 @@ export const useProjectStore = create<ProjectStore>((set, get) => ({
 
   deleteNode: (nodeId) => {
     get().pushHistory();
-    set(s => ({
-      project: {
-        ...s.project,
-        canvases: s.project.canvases.map(c => {
-          if (c.id !== s.project.activeCanvasId) return c;
-          const target = c.nodes.find(n => n.id === nodeId);
-          const nextNodes =
-            target && isGroupNode(target)
-              ? ungroupAndRemoveGroup(c.nodes, nodeId)
-              : c.nodes.filter(n => n.id !== nodeId);
-          return {
-            ...c,
-            nodes: nextNodes,
-            edges: c.edges.filter(e => e.source !== nodeId && e.target !== nodeId)
-          };
-        }),
-        updatedAt: new Date().toISOString()
-      },
-      selectedNodeId: s.selectedNodeId === nodeId ? null : s.selectedNodeId,
-      dirty: true
-    }));
+    set(s => {
+      let nextSelectedEdgeId = s.selectedEdgeId;
+      const canvases = s.project.canvases.map(c => {
+        if (c.id !== s.project.activeCanvasId) return c;
+        const target = c.nodes.find(n => n.id === nodeId);
+        const nextNodes =
+          target && isGroupNode(target)
+            ? ungroupAndRemoveGroup(c.nodes, nodeId)
+            : c.nodes.filter(n => n.id !== nodeId);
+        const nextEdges = c.edges.filter(e => e.source !== nodeId && e.target !== nodeId);
+        if (nextSelectedEdgeId && !nextEdges.some(e => e.id === nextSelectedEdgeId)) {
+          nextSelectedEdgeId = null;
+        }
+        return {
+          ...c,
+          nodes: nextNodes,
+          edges: nextEdges
+        };
+      });
+      return {
+        project: {
+          ...s.project,
+          canvases,
+          updatedAt: new Date().toISOString()
+        },
+        selectedNodeId: s.selectedNodeId === nodeId ? null : s.selectedNodeId,
+        selectedEdgeId: nextSelectedEdgeId,
+        dirty: true
+      };
+    });
   },
 
   applyAutoLayout: (direction = 'LR') => {

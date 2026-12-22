@@ -2,6 +2,27 @@
 
 版本号严格采用两段格式（逢 10 进 1）：`v1.0` → `v1.1` → … → `v1.9` → `v2.0`。
 
+## 未发布（全项目审查与安全加固 · 2026-12-23）
+
+完整分阶段审查清单与交接记录见 [docs/AUDIT.md](docs/AUDIT.md)（共定位并修复 17 项高/中/低缺陷）。
+
+### 安全与数据防丢失（阶段一）
+- **后端目录白名单鉴权**：[src-tauri/src/fs_ops.rs](src-tauri/src/fs_ops.rs) 与 [src-tauri/src/lib.rs](src-tauri/src/lib.rs) 新增 `AuthorizedDirs`（规范化路径比对），仅允许经目录选择框或上次记忆目录登记过的路径执行 12 个文件读写/导出/快照/信箱命令。
+- **防覆盖保护与自动备份**：[src/adapters/fsAdapter.ts](src/adapters/fsAdapter.ts) 新增 `isUsableProject()`；[src/App.tsx](src/App.tsx) 初始加载与切换目录改为先读取校验通过再绑定，读取异常时不绑定目录保护原文件，未绑定时保存选中已有项目目录经 `<ConfirmDialog />` 二次确认；[src-tauri/src/fs_ops.rs](src-tauri/src/fs_ops.rs) 写入 `project.json` 前自动备份上一版至 `project.json.bak`，并加固 `atomic_write_bytes` 绝不先删原文件。
+- **退出前自动落盘与生产 CSP 收紧**：托盘「完全退出」及非托盘关闭窗口统一经 `app-quit-requested` 通知 [src/hooks/useAutoSave.ts](src/hooks/useAutoSave.ts) 先落盘再退出（后端 4 秒兜底）；[src-tauri/tauri.conf.json](src-tauri/tauri.conf.json) 收紧生产 `script-src` 为 `'self'`。
+
+### Agent 桥接、AI 代理与补丁引擎（阶段二）
+- **SSE 流式毫秒级强制中断与读超时**：[src-tauri/src/ai_proxy.rs](src-tauri/src/ai_proxy.rs) 新增零依赖 `CancelSignal`（`AtomicBool` + `AtomicWaker`）与 `race_cancel()`，配合 60 秒单帧 `read_timeout` 与 2 MiB 单行上限，点「停止」可立刻中断挂起的网络请求；`ai_list_models` 错误体截断至 400 字符；[src/components/AssistantPanel.tsx](src/components/AssistantPanel.tsx) 修复停止后立刻重发的异步竞态与卸载泄漏。
+- **补丁清洗与分组框安全**：[src/services/patchParser.ts](src/services/patchParser.ts) 新增 `sanitizePatch()` 校验体量、类型与有限坐标；[src/services/canvasAgent.ts](src/services/canvasAgent.ts) 强制入口清洗、删除分组框先解散保子节点、更新分组框仅允许改名、拒绝连线至分组框、落盘维持父先于子并清理被删选中态。
+- **目录信箱防半截文件与协议对齐**：[src-tauri/src/fs_ops.rs](src-tauri/src/fs_ops.rs) 限制信箱单文件 ≤ 2 MiB 并增加 800ms 写入稳定窗口、显式返回归档错误；[src/hooks/useAgentBridge.ts](src/hooks/useAgentBridge.ts) 增加目录切换去重重置与异步取消守卫；[src/services/agentBridge.ts](src/services/agentBridge.ts) 对齐实际回执命名（`*__<同名>.result.json`）与字段（`lintCount`）。
+
+### 前端核心状态、导入导出与交互（阶段三）
+- **Markdown 双向同步与多文件无锚点导入修复**：[src/utils/markdownImporter.ts](src/utils/markdownImporter.ts) 元数据正则补入 `Group` 避免元数据泄漏入正文，跨多文件连续分配 `IMP-*` 防止静默覆盖，`applyMarkdownImport` 跳过分组框与代理节点；[src/utils/markdownExporter.ts](src/utils/markdownExporter.ts) 将 Mermaid `subgraph` 分组 ID 并入去重集合防语法冲突。
+- **状态仓库不变量与弹窗快捷键防冲突**：[src/store/useProjectStore.ts](src/store/useProjectStore.ts) 自动兜底失效 `activeCanvasId`、`onNodesChange` 移除分组框前先解散保子节点坐标、`onConnect`/`createPortalNode` 禁止分组连线与套娃代理、`deleteNode` 清理失效 `selectedEdgeId`、`renameCanvas` 过滤空名并支持撤销；[src/hooks/useCanvasShortcuts.ts](src/hooks/useCanvasShortcuts.ts) 与 [src/hooks/useCanvasPaste.ts](src/hooks/useCanvasPaste.ts) 增加模态弹窗屏蔽及 `SELECT` / 嵌套 `contenteditable` 识别。
+
+### 验证基线
+- Vitest 提升至 **10 文件 / 49 项全通**；Rust `cargo test` 提升至 **17/17 全通**（含新增 `authorized_dirs`、`project_write_keeps_previous_backup`、信箱超大/防抖与真实 SSE 挂起中断测试）；`cargo clippy --all-targets -- -D warnings` **0 警告**；Vite 6 生产构建 **0 警告**。
+
 ## v2.9 (2026-12-23)
 
 ### 新增

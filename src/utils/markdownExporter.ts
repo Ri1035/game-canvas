@@ -248,7 +248,14 @@ export function buildAgentExportPackage(project: ProjectData): AgentExportResult
     groupNodes.forEach(grp => {
       const members = contentNodes.filter(n => n.parentId === grp.id);
       if (members.length === 0) return;
-      const gid = toMermaidId(grp.data.shortId, grp.id);
+      const baseGid = toMermaidId(grp.data.shortId, grp.id);
+      let gid = usedMermaidIds.has(baseGid) ? `grp_${baseGid}` : baseGid;
+      let suffix = 2;
+      while (usedMermaidIds.has(gid)) {
+        gid = `grp_${baseGid}_${suffix}`;
+        suffix += 1;
+      }
+      usedMermaidIds.add(gid);
       mermaidLines.push(`  subgraph ${gid}["${escapeMermaid(grp.data.title)}"]`);
       members.forEach(n => {
         renderedInGroup.add(n.id);

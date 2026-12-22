@@ -7,6 +7,7 @@ import {
   extractJsonPatch,
   findFreeNodePosition,
   lintProject,
+  sanitizePatch,
   serializeCanvasContext
 } from '../services/canvasAgent';
 import { buildAgentExportPackage } from '../utils/markdownExporter';
@@ -426,5 +427,99 @@ describe('v2.5 row-level ref lint, table primary key hygiene & delta TASK_PROMPT
     expect(deltaPkg.markdown).not.toContain('secret_ref.png');
     expect(deltaPkg.stats.chars).toBe(deltaPkg.markdown.length);
     expect(deltaPkg.stats.estimatedTokens).toBeGreaterThan(20);
+  });
+});
+
+describe('sanitizePatch & group-safe applyCanvasPatch', () => {
+  it('sanitizes malformed patch payloads, non-finite coordinates and non-string cells', () => {
+    const cleaned = sanitizePatch({
+      create_nodes: [
+        {
+          tempId: 't1',
+          title: '测试节点',
+          position: { x: Number.NaN, y: 10 },
+          blocks: [
+            { kind: 'table', title: '参数', columns: ['id', 123], rows: [[1, null, { nested: true }]] },
+            { kind: 'image', src: 'data:evil' }
+          ]
+        },
+        'not-an-object'
+      ],
+      update_nodes: 'not-an-array',
+      create_edges: [{ source: 'A', target: '' }, { source: 'A', target: 'B', label: 42 }],
+      auto_layout: 'INVALID'
+    });
+
+    expect(cleaned.create_nodes).toHaveLength(1);
+    expect(cleaned.create_nodes?.[0].position).toBeUndefined();
+    expect(cleaned.create_nodes?.[0].blocks).toHaveLength(1);
+    expect(cleaned.create_nodes?.[0].blocks?.[0].rows?.[0]).toEqual(['1', '', '{"nested":true}']);
+    expect(cleaned.update_nodes).toBeUndefined();
+    expect(cleaned.create_edges).toEqual([{ source: 'A', target: 'B', label: '42', templateId: undefined }]);
+    expect(cleaned.auto_layout).toBeUndefined();
+  });
+
+  it('protects group nodes on delete/update/edge creation and clears deleted selection', () => {
+    const groupNode: GameNode = {
+      id: 'grp_1',
+      type: 'groupNode',
+      position: { x: 100, y: 100 },
+      style: { width: 500, height: 320 },
+      data: {
+        shortId: 'GRP-01',
+        title: '旧分组',
+        category: 'note',
+        status: 'draft',
+        isGroup: true,
+        groupColor: 'indigo',
+        blocks: [],
+        ports: [],
+        updatedAt: '2026-12-23T00:00:00.000Z'
+      }
+    };
+    const childNode: GameNode = {
+      ...makeNode('child_1', 'MECH-01', 40, 60),
+      parentId: 'grp_1',
+      expandParent: true
+    };
+    const otherNode = makeNode('other_1', 'UI-01', 700, 100, { category: 'ui' });
+
+    useProjectStore.getState().loadProjectData(
+      {
+        version: '2.9',
+        name: '补丁分组安全测试',
+        updatedAt: '2026-12-23T00:00:00.000Z',
+        activeCanvasId: 'c1',
+        canvases: [{ id: 'c1', name: '主画布', nodes: [groupNode, childNode, otherNode], edges: [] }]
+      },
+      null
+    );
+    useProjectStore.getState().setSelectedNodeId('other_1');
+
+    // 1. Update group (only title allowed) + attempt illegal edge to group
+    const stats1 = applyCanvasPatch({
+      update_nodes: [{ target: 'GRP-01', title: '核心战斗组', category: 'mechanic' }],
+      create_edges: [
+        { source: 'GRP-01', target: 'UI-01', label: '非法分组连线' },
+        { source: 'MECH-01', target: 'UI-01', label: '合法连线' }
+      ]
+    });
+    expect(stats1.updatedNodes).toBe(1);
+    expect(stats1.createdEdges).toBe(1);
+    const afterUpdate = useProjectStore.getState().project.canvases[0];
+    const updatedGrp = afterUpdate.nodes.find(n => n.id === 'grp_1');
+    expect(updatedGrp?.data.title).toBe('核心战斗组');
+    expect(updatedGrp?.data.isGroup).toBe(true);
+    expect(updatedGrp?.data.blocks).toHaveLength(0);
+    expect(afterUpdate.edges).toHaveLength(1);
+
+    // 2. Delete group + selected node -> child keeps absolute coords (140, 160), selection cleared
+    const stats2 = applyCanvasPatch({ delete_nodes: ['GRP-01', 'UI-01'] });
+    expect(stats2.deletedNodes).toBe(2);
+    const afterDelete = useProjectStore.getState().project.canvases[0];
+    const survivingChild = afterDelete.nodes.find(n => n.id === 'child_1');
+    expect(survivingChild?.parentId).toBeUndefined();
+    expect(survivingChild?.position).toEqual({ x: 140, y: 160 });
+    expect(useProjectStore.getState().selectedNodeId).toBeNull();
   });
 });
