@@ -7,6 +7,7 @@ import {
   Lock,
   Pin,
   Plus,
+  RotateCcw,
   Table2,
   Trash2,
   Unlock,
@@ -28,8 +29,10 @@ interface InspectorPanelProps {
   onOpenMarkdownModal: (nodeId: string, blockId: string) => void;
   onFocusNode: (nodeId: string) => void;
   onJumpToCanvasNode: (canvasId: string, nodeId: string) => void;
+  onJumpToShortId: (shortId: string) => void;
   onTogglePin: (canvasId: string, nodeId: string) => void;
   onRequestDeleteNode: (nodeId: string) => void;
+  focusedBlockId?: string | null;
   isPinned: boolean;
   onNotify: (msg: string) => void;
 }
@@ -39,8 +42,10 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
   onOpenMarkdownModal,
   onFocusNode,
   onJumpToCanvasNode,
+  onJumpToShortId,
   onTogglePin,
   onRequestDeleteNode,
+  focusedBlockId,
   isPinned,
   onNotify
 }) => {
@@ -50,6 +55,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
     selectedNodeId,
     selectedEdgeId,
     updateNodeMeta,
+    resetNodeSize,
     addBlock,
     updateBlock,
     moveBlock,
@@ -325,9 +331,31 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
         </div>
       </div>
 
+      {(typeof selectedNode.style?.width === 'number' || typeof selectedNode.style?.height === 'number') && (
+        <div className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-slate-100 dark:bg-[#0d1117] border border-slate-200 dark:border-slate-800 text-[11px]">
+          <span className="font-mono text-slate-500 dark:text-slate-400">
+            自定义尺寸：{typeof selectedNode.style?.width === 'number' ? `${Math.round(selectedNode.style.width)}px` : '默认宽'} ×{' '}
+            {typeof selectedNode.style?.height === 'number' ? `${Math.round(selectedNode.style.height)}px` : '自动高'}
+          </span>
+          <button
+            type="button"
+            onClick={() => {
+              resetNodeSize(selectedNode.id);
+              onNotify('已恢复节点默认尺寸（可 Ctrl+Z 撤销）');
+            }}
+            className="text-indigo-500 dark:text-indigo-400 hover:underline flex items-center gap-1 shrink-0"
+          >
+            <RotateCcw className="w-3 h-3" /> 恢复默认
+          </button>
+        </div>
+      )}
+
       <InspectorBlockList
         nodeId={selectedNode.id}
         blocks={data.blocks}
+        project={project}
+        focusedBlockId={focusedBlockId}
+        onJumpToShortId={onJumpToShortId}
         onUpdateBlock={updateBlock}
         onMoveBlock={moveBlock}
         onDuplicateBlock={duplicateBlock}

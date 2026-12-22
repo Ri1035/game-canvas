@@ -29,6 +29,16 @@ export default defineConfig({
           ) {
             return 'graph-vendor';
           }
+          if (id.includes('/node_modules/prosemirror-')) {
+            return 'prosemirror-vendor';
+          }
+          if (
+            id.includes('/node_modules/@tiptap/') ||
+            id.includes('/node_modules/@floating-ui/') ||
+            id.includes('/node_modules/marked/')
+          ) {
+            return 'tiptap-vendor';
+          }
           if (id.includes('/node_modules/lucide-react/')) {
             return 'icons-vendor';
           }

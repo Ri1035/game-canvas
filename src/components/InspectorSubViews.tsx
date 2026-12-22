@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useRef } from 'react';
 import {
   ArrowDown,
   ArrowLeft,
@@ -21,6 +21,7 @@ import {
   type ImagePreviewSize,
   type ProjectData
 } from '../types/schema';
+import { RichMarkdownEditor } from './RichMarkdownEditor';
 
 const IMAGE_SIZES: { key: ImagePreviewSize; label: string }[] = [
   { key: 'sm', label: '小' },
@@ -176,6 +177,9 @@ export const PortalNodeInspector: React.FC<PortalNodeInspectorProps> = ({
 interface InspectorBlockListProps {
   nodeId: string;
   blocks: ContentBlock[];
+  project: ProjectData;
+  focusedBlockId?: string | null;
+  onJumpToShortId?: (shortId: string) => void;
   onUpdateBlock: (nodeId: string, blockId: string, patch: Partial<ContentBlock>) => void;
   onMoveBlock: (nodeId: string, blockId: string, dir: 'up' | 'down') => void;
   onDuplicateBlock: (nodeId: string, blockId: string) => void;
@@ -187,18 +191,39 @@ interface InspectorBlockListProps {
 export const InspectorBlockList: React.FC<InspectorBlockListProps> = ({
   nodeId,
   blocks,
+  project,
+  focusedBlockId,
+  onJumpToShortId,
   onUpdateBlock,
   onMoveBlock,
   onDuplicateBlock,
   onDeleteBlock,
   onOpenTableModal,
   onOpenMarkdownModal
-}) => (
+}) => {
+  const blockRefs = useRef<Record<string, HTMLDivElement | null>>({});
+
+  useEffect(() => {
+    if (!focusedBlockId) return;
+    const el = blockRefs.current[focusedBlockId];
+    if (el) {
+      el.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    }
+  }, [focusedBlockId]);
+
+  return (
   <div className="space-y-3">
     {blocks.map((block, idx) => (
       <div
         key={block.id}
-        className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0d1117] p-2.5 space-y-2"
+        ref={el => {
+          blockRefs.current[block.id] = el;
+        }}
+        className={`rounded-lg border p-2.5 space-y-2 transition-colors ${
+          focusedBlockId === block.id
+            ? 'border-indigo-500 ring-1 ring-indigo-500/40 bg-indigo-500/[0.04] dark:bg-indigo-500/[0.08]'
+            : 'border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0d1117]'
+        }`}
       >
         <div className="flex items-center justify-between gap-1.5">
           <span className="text-[11px] font-semibold text-slate-400 flex items-center gap-1">
@@ -234,6 +259,16 @@ export const InspectorBlockList: React.FC<InspectorBlockListProps> = ({
             >
               <CopyPlus className="w-3 h-3" />
             </button>
+            {block.kind === 'markdown' && (
+              <button
+                type="button"
+                onClick={() => onOpenMarkdownModal(nodeId, block.id)}
+                className="p-0.5 text-slate-400 hover:text-indigo-400"
+                title="在独立大窗中写作"
+              >
+                <Maximize2 className="w-3 h-3" />
+              </button>
+            )}
             <button
               type="button"
               onClick={() => onDeleteBlock(nodeId, block.id)}
@@ -252,23 +287,19 @@ export const InspectorBlockList: React.FC<InspectorBlockListProps> = ({
               value={block.title ?? ''}
               onChange={e => onUpdateBlock(nodeId, block.id, { title: e.target.value })}
               placeholder="小节标题（选填）"
-              className="w-full px-2 py-1 rounded text-xs bg-white dark:bg-[#161b22] border border-slate-300 dark:border-slate-700"
+              className="w-full px-2 py-1 rounded text-xs bg-white dark:bg-[#161b22] border border-slate-300 dark:border-slate-700 focus:outline-none focus:border-indigo-500"
             />
-            <textarea
-              rows={Math.min(12, Math.max(5, block.content.split('\n').length + 1))}
+            <RichMarkdownEditor
+              key={`${nodeId}_${block.id}`}
               value={block.content}
-              onChange={e => onUpdateBlock(nodeId, block.id, { content: e.target.value })}
-              placeholder="支持标准 Markdown 语法..."
-              className="w-full px-2 py-1.5 rounded text-xs font-mono bg-white dark:bg-[#161b22] border border-slate-300 dark:border-slate-700 focus:outline-none focus:border-indigo-500 resize-y"
+              onChange={nextMd => onUpdateBlock(nodeId, block.id, { content: nextMd })}
+              project={project}
+              onJumpToShortId={onJumpToShortId}
+              compact
+              autoFocus={focusedBlockId === block.id}
+              minHeightClass="min-h-[140px]"
+              maxHeightClass="max-h-[460px]"
             />
-            <button
-              type="button"
-              onClick={() => onOpenMarkdownModal(nodeId, block.id)}
-              className="w-full py-1.5 rounded-lg bg-indigo-600/15 hover:bg-indigo-600/25 border border-indigo-500/35 text-indigo-500 dark:text-indigo-300 text-xs font-medium flex items-center justify-center gap-1.5"
-            >
-              <Maximize2 className="w-3.5 h-3.5" />
-              宽屏分屏编辑 Markdown
-            </button>
           </>
         )}
 
@@ -343,4 +374,5 @@ export const InspectorBlockList: React.FC<InspectorBlockListProps> = ({
       </div>
     ))}
   </div>
-);
+  );
+};

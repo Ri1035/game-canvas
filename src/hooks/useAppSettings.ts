@@ -5,6 +5,7 @@ export interface AppPreferences {
   agentBridgeEnabled: boolean;
   sidebarLeftOpen: boolean;
   sidebarRightOpen: boolean;
+  sidebarRightWidth: number;
 }
 
 const PREFS_STORAGE_KEY = 'koka_nodemap_prefs_v1';
@@ -13,7 +14,8 @@ export const DEFAULT_APP_PREFERENCES: AppPreferences = {
   strictRedlineDelete: true,
   agentBridgeEnabled: true,
   sidebarLeftOpen: true,
-  sidebarRightOpen: true
+  sidebarRightOpen: true,
+  sidebarRightWidth: 360
 };
 
 function readStoredPrefs(): AppPreferences {
@@ -21,6 +23,9 @@ function readStoredPrefs(): AppPreferences {
     const raw = localStorage.getItem(PREFS_STORAGE_KEY);
     if (!raw) return DEFAULT_APP_PREFERENCES;
     const parsed = JSON.parse(raw) as Partial<AppPreferences>;
+    const rawWidth = typeof parsed.sidebarRightWidth === 'number' && Number.isFinite(parsed.sidebarRightWidth)
+      ? Math.round(parsed.sidebarRightWidth)
+      : DEFAULT_APP_PREFERENCES.sidebarRightWidth;
     return {
       strictRedlineDelete:
         typeof parsed.strictRedlineDelete === 'boolean'
@@ -37,7 +42,8 @@ function readStoredPrefs(): AppPreferences {
       sidebarRightOpen:
         typeof parsed.sidebarRightOpen === 'boolean'
           ? parsed.sidebarRightOpen
-          : DEFAULT_APP_PREFERENCES.sidebarRightOpen
+          : DEFAULT_APP_PREFERENCES.sidebarRightOpen,
+      sidebarRightWidth: Math.min(960, Math.max(320, rawWidth))
     };
   } catch {
     return DEFAULT_APP_PREFERENCES;

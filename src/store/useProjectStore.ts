@@ -1,3 +1,4 @@
+import type { CSSProperties } from 'react';
 import { create } from 'zustand';
 import {
   addEdge,
@@ -123,6 +124,12 @@ interface ProjectStore {
   batchUpdateNodeStatus: (targets: { canvasId: string; nodeId: string }[], status: DevStatus) => void;
   createPortalNode: (sourceCanvasId: string, sourceNodeId: string, targetCanvasId: string) => GameNode | null;
   deleteNode: (nodeId: string) => void;
+  resizeNode: (
+    nodeId: string,
+    size: { width?: number; height?: number; x?: number; y?: number },
+    recordHistory?: boolean
+  ) => void;
+  resetNodeSize: (nodeId: string) => void;
   applyAutoLayout: (direction?: 'LR' | 'TB') => void;
 
   // Content blocks inside node
@@ -953,5 +960,76 @@ export const useProjectStore = create<ProjectStore>((set, get) => ({
     set(s => ({
       project: { ...s.project, lastExportSnapshot },
       dirty: true
-    }))
+    })),
+
+  resizeNode: (nodeId, size, recordHistory = false) => {
+    if (recordHistory) get().pushHistory();
+    set(s => ({
+      project: {
+        ...s.project,
+        canvases: s.project.canvases.map(c =>
+          c.id !== s.project.activeCanvasId
+            ? c
+            : {
+                ...c,
+                nodes: c.nodes.map(n => {
+                  if (n.id !== nodeId) return n;
+                  const nextStyle: CSSProperties = { ...(n.style ?? {}) };
+                  if (typeof size.width === 'number' && Number.isFinite(size.width)) {
+                    nextStyle.width = Math.round(Math.min(960, Math.max(240, size.width)));
+                  }
+                  if (typeof size.height === 'number' && Number.isFinite(size.height)) {
+                    nextStyle.height = Math.round(Math.min(1200, Math.max(140, size.height)));
+                  }
+                  const nextPos =
+                    typeof size.x === 'number' && typeof size.y === 'number'
+                      ? { x: Math.round(size.x), y: Math.round(size.y) }
+                      : n.position;
+                  return {
+                    ...n,
+                    position: nextPos,
+                    style: nextStyle,
+                    width: typeof nextStyle.width === 'number' ? nextStyle.width : n.width,
+                    height: typeof nextStyle.height === 'number' ? nextStyle.height : n.height
+                  };
+                })
+              }
+        ),
+        updatedAt: new Date().toISOString()
+      },
+      dirty: true
+    }));
+  },
+
+  resetNodeSize: (nodeId) => {
+    get().pushHistory();
+    set(s => ({
+      project: {
+        ...s.project,
+        canvases: s.project.canvases.map(c =>
+          c.id !== s.project.activeCanvasId
+            ? c
+            : {
+                ...c,
+                nodes: c.nodes.map(n => {
+                  if (n.id !== nodeId) return n;
+                  const restStyle = { ...(n.style ?? {}) };
+                  delete restStyle.width;
+                  delete restStyle.height;
+                  const hasStyle = Object.keys(restStyle).length > 0;
+                  const next: GameNode = {
+                    ...n,
+                    style: hasStyle ? restStyle : undefined
+                  };
+                  delete next.width;
+                  delete next.height;
+                  return next;
+                })
+              }
+        ),
+        updatedAt: new Date().toISOString()
+      },
+      dirty: true
+    }));
+  }
 }));

@@ -34,6 +34,8 @@
 - 自动分层布局：`@dagrejs/dagre` v2+/v3+（内置 TypeScript 类型，无需 `@types/dagre`）。
 - 桌面对话框与资源加载：`tauri-plugin-dialog` v2 + Tauri `protocol-asset`（配合运行时 `asset_protocol_scope().allow_directory()`）。
 - 图标与样式：`lucide-react` + Tailwind CSS（`class` 模式暗黑主题）。
+- 所见即所得 Markdown 写作：`@tiptap/react` v3 + `@tiptap/markdown` + `@tiptap/extension-task-list/task-item` + `@tiptap/react/menus`（Floating UI 驱动 `BubbleMenu`）+ 自定义 `NodeRefExtension`（`@SHORT-ID` 蓝色可点击胶囊）。
+- 节点尺寸缩放：`@xyflow/react` v12 原生 `<NodeResizer />`（宽/高自由拖拽，持久化至 `node.style`，配合 `nowheel` 卡片内滚动）。
 
 ## 3. 版本号规范
 
@@ -136,33 +138,40 @@
 - 本机完整补齐 Rust `1.100.1` (`stable-x86_64-pc-windows-msvc` + `clippy`) 与 Visual Studio 2022 C++ Build Tools，完成 `npm run tauri:build` 打包并输出 `节点地图-KOKA_v2.5_x64-setup.exe`（`2.67 MiB`）与 `节点地图-KOKA_v2.5.exe`（`8.92 MiB`）至本地 `节点地图/` 目录（已加入 `.gitignore`）。
 - 测试基线：Vitest **7 文件 / 33 项全通**，Rust `cargo test` **9/9 全通**，`cargo clippy --all-targets -- -D warnings` **0 警告**。
 
-### 后续演进计划（v2.6+）
+### v2.6（已完成并本地打包）：所见即所得 Markdown 写作、可拉宽无遮罩抽屉与节点自由缩放
+- 接入 Tiptap v3 + 官方 `@tiptap/markdown`（[RichMarkdownEditor.tsx](src/components/RichMarkdownEditor.tsx)、[richMarkdownExtensions.ts](src/utils/richMarkdownExtensions.ts)）：默认所见即所得富文本写作，支持选中悬浮气泡格式栏、`/` 斜杠快捷插块菜单、可点击跳转的蓝色 `@引用` 胶囊、待办复选框鼠标直勾，以及角落低调「MD 源码」开关；底层 100% 保持纯净 Markdown 往返。
+- 右侧写作抽屉支持左边缘自由拖拽拉宽（`320px ~ 55%` 视口宽，持久化）与顶部一键窄/宽切换；画布双击 Markdown 块自动展宽并聚焦至右侧抽屉，告别全屏黑幕遮挡，真正实现边看画布边写作。
+- 集成 `@xyflow/react` 原生 `<NodeResizer />`（宽+高 8 手柄自由缩放、仅拖宽时保留自动高、主动拖高/拖矮后启用卡片内 `nowheel` 独立滚动、右键/检查器一键恢复默认尺寸、单步 `Ctrl+Z` 撤销、Dagre 排版尺寸适配）；画布正文默认展示约 8~10 行防爆屏，拉大/拉高节点自动展开全文。
+- 打包输出 `节点地图-KOKA_v2.6_x64-setup.exe`（`2.83 MiB`）与 `节点地图-KOKA_v2.6.exe`（`9.07 MiB`）至本地 `节点地图/` 目录。
+- 测试基线：Vitest **8 文件 / 37 项全通**，Rust `cargo test` **9/9 全通**，`cargo clippy --all-targets -- -D warnings` **0 警告**，Vite 6 分包 **0 警告**。
+
+### 后续演进计划（v2.7+）
 
 按“每轮单一主题、单步可验证、避免上下文淹没”的原则拆分为独立里程碑：
 
-1. **v2.6（画布分组框与命令面板升级）**：
+1. **v2.7（画布分组框与命令面板升级）**：
    - 基于 `@xyflow/react` v12 原生 Sub-Flows（`type: 'group'`、`parentId`、`extent: 'parent'`）实现可选画布分组框；严格维持节点数组中**父分组节点位于子节点之前**的拓扑顺序，动态入组/出组时完成画布绝对坐标与父级相对坐标换算，全部走单步 `pushHistory()` 撤销。
    - 升级 `Ctrl+K` 为全局命令面板（融合节点/表格跳转、新建画布、自动排版、导出 MD、切换视角、打开全局设置等快捷指令）。
-2. **v2.7（联调与新版本发布）**：
+2. **v2.8（联调与新版本发布）**：
    - 真实模型端点联调（Ollama / LM Studio / OpenAI 兼容 / DeepSeek）验证 SSE 流式输出与 `cancel_ai_stream` 中止。
    - 回归全量测试与 NSIS 打包，并同步发布最新 GitHub Release。
 
 ## 5. 换设备交接与当前环境检查表
 
-- **仓库基线**：`https://github.com/Ri1035/game-canvas.git`（公开仓库，分支 `main`，当前版本 `v2.5`，Git 标签同步至 `v2.5`）。
+- **仓库基线**：`https://github.com/Ri1035/game-canvas.git`（公开仓库，分支 `main`，当前版本 `v2.6`，Git 标签同步至 `v2.6`）。
 - **本机目录与安装包约定**：
   - 源码目录：`C:\Users\29969\Desktop\KOKA\game-canvas`（已配置全局 Git 身份 `Ri1035 <koka2996978242@outlook.com>` 与 Windows Git Credential Manager 认证）。
-  - 本地安装测试目录：`C:\Users\29969\Desktop\KOKA\game-canvas\节点地图`（已写入 `.gitignore`，存放 `节点地图-KOKA_v2.5_x64-setup.exe` 与便携版 `节点地图-KOKA_v2.5.exe`）。
+  - 本地安装测试目录：`C:\Users\29969\Desktop\KOKA\game-canvas\节点地图`（已写入 `.gitignore`，存放 `节点地图-KOKA_v2.6_x64-setup.exe` 与便携版 `节点地图-KOKA_v2.6.exe`）。
 - **本机完整开发与编译工具链（已就绪并全量验证，2026-12-22）**：
   - Node `v26.15.0` / npm `11.21.3`（PowerShell `CurrentUser` 策略 `RemoteSigned`）
   - Rust `1.100.1` (`stable-x86_64-pc-windows-msvc`) / Cargo `1.100.1` / Clippy `0.1.100`
   - Visual Studio 2022 C++ Build Tools（MSVC + Windows SDK）与 WebView2 Runtime（`155.0.4283.62`）
-- **已验证通过（v2.5）**：
-  - `npm test`：Vitest **7 文件 / 33 项全通**（~1.3s）。
+- **已验证通过（v2.6）**：
+  - `npm test`：Vitest **8 文件 / 37 项全通**（~1.4s）。
   - `npm run build`：`scripts/clean-dist.mjs` + `tsc` + Vite 6 分包，**0 错误 / 0 警告**。
   - `cargo test --manifest-path src-tauri/Cargo.toml`：**9/9 全通**。
   - `cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings`：**0 错误 / 0 警告**。
-  - `npm run tauri:build`：成功产出 `2.67 MiB` 简体中文 NSIS 安装包与 `8.92 MiB` 独立主程序。
-  - 本地 Chromium 实机冒烟：标题 `节点地图-KOKA v2.5`、工具栏纯图标按钮直接点击切换总表/画布、增量施工包与 Token 预估预览弹窗全部正常。
+  - `npm run tauri:build`：成功产出 `2.83 MiB` 简体中文 NSIS 安装包与 `9.07 MiB` 独立主程序。
+  - 本地 Chromium 实机验证：标题 `节点地图-KOKA v2.6`、Tiptap 所见即所得写作、选中悬浮格式栏、`/` 快捷块菜单、`@DATA-03` 蓝色胶囊跨画布跳转、`MD 源码` 切换、抽屉宽窄切换且不遮画布、节点 8 手柄拖拽缩放与复位全部正常。
 - **未在当前环境验收**：真实模型接口（Ollama / LM Studio / OpenAI 兼容 / DeepSeek）端到端联调。
 - **仓库外需单独备份/重配**：`%APPDATA%\com.ri1035.koka.nodemap\`（`settings.json`、`ai_settings.json`、`custom_templates.json`）及用户游戏设定项目目录（`project.json`、`assets/`、`exports/`、`.snapshots/`）。

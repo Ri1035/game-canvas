@@ -10,7 +10,7 @@ import {
   type OnConnectStartParams
 } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
-import { PanelLeftOpen, PanelRightClose, PanelRightOpen, SlidersHorizontal, Wand2, X } from 'lucide-react';
+import { ChevronsLeftRight, PanelLeftOpen, PanelRightClose, PanelRightOpen, SlidersHorizontal, Wand2, X } from 'lucide-react';
 import { CanvasNode, CanvasNodeContext } from './components/CanvasNode';
 import { SidebarTree } from './components/SidebarTree';
 import { InspectorPanel } from './components/InspectorPanel';
@@ -96,6 +96,7 @@ const CanvasWorkspace: React.FC = () => {
     updateNodeMeta,
     updateEdge,
     deleteNode,
+    resetNodeSize,
     deleteEdge,
     applyAutoLayout,
     updateBlock,
@@ -116,6 +117,11 @@ const CanvasWorkspace: React.FC = () => {
 
   const [tableModalState, setTableModalState] = useState<{ canvasId: string; nodeId: string; blockId: string } | null>(null);
   const [markdownModalState, setMarkdownModalState] = useState<{ canvasId: string; nodeId: string; blockId: string } | null>(null);
+  const [focusedBlockId, setFocusedBlockId] = useState<string | null>(null);
+  const [rightDragWidth, setRightDragWidth] = useState<number | null>(null);
+  const [viewportWidth, setViewportWidth] = useState<number>(() =>
+    typeof window !== 'undefined' ? window.innerWidth : 1440
+  );
   const [viewMode, setViewMode] = useState<'canvas' | 'table'>('canvas');
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
@@ -836,17 +842,78 @@ const CanvasWorkspace: React.FC = () => {
     [project.activeCanvasId]
   );
 
-  const handleOpenMarkdownModal = useCallback(
-    (nodeId: string, blockId: string) => {
-      setMarkdownModalState({ canvasId: project.activeCanvasId, nodeId, blockId });
-    },
-    [project.activeCanvasId]
+  const maxRightWidth = Math.max(360, Math.round(viewportWidth * 0.55));
+  const clampedRightWidth = Math.min(
+    maxRightWidth,
+    Math.max(320, rightDragWidth ?? prefs.sidebarRightWidth)
   );
+  const isRightDrawerWide = clampedRightWidth >= 480;
+
+  useEffect(() => {
+    const onResize = () => setViewportWidth(window.innerWidth);
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, []);
+
+  const handleToggleRightWidth = useCallback(() => {
+    const wideTarget = Math.min(maxRightWidth, Math.max(520, Math.round(viewportWidth * 0.46)));
+    const nextWidth = isRightDrawerWide ? 360 : wideTarget;
+    updatePrefs({ sidebarRightWidth: nextWidth });
+  }, [isRightDrawerWide, maxRightWidth, updatePrefs, viewportWidth]);
+
+  const handleStartResizeRightDrawer = useCallback(
+    (e: React.MouseEvent) => {
+      e.preventDefault();
+      const startX = e.clientX;
+      const startWidth = clampedRightWidth;
+      let latest = startWidth;
+      document.body.style.userSelect = 'none';
+      document.body.style.cursor = 'col-resize';
+
+      const onMove = (ev: MouseEvent) => {
+        const delta = startX - ev.clientX;
+        latest = Math.min(maxRightWidth, Math.max(320, Math.round(startWidth + delta)));
+        setRightDragWidth(latest);
+      };
+      const onUp = () => {
+        window.removeEventListener('mousemove', onMove);
+        window.removeEventListener('mouseup', onUp);
+        document.body.style.userSelect = '';
+        document.body.style.cursor = '';
+        setRightDragWidth(null);
+        updatePrefs({ sidebarRightWidth: latest });
+      };
+      window.addEventListener('mousemove', onMove);
+      window.addEventListener('mouseup', onUp);
+    },
+    [clampedRightWidth, maxRightWidth, updatePrefs]
+  );
+
+  // Double-clicking a Markdown card focuses it inside the non-blocking right writing drawer
+  const handleFocusMarkdownInDrawer = useCallback(
+    (nodeId: string, blockId: string) => {
+      setSelectedNodeId(nodeId);
+      setRightPanelTab('inspector');
+      const comfortWidth = Math.min(maxRightWidth, Math.max(520, Math.round(viewportWidth * 0.44)));
+      const nextPrefs: Partial<typeof prefs> = {};
+      if (!prefs.sidebarRightOpen) nextPrefs.sidebarRightOpen = true;
+      if (prefs.sidebarRightWidth < 460) nextPrefs.sidebarRightWidth = comfortWidth;
+      if (Object.keys(nextPrefs).length > 0) {
+        updatePrefs(nextPrefs);
+      }
+      setFocusedBlockId(blockId);
+    },
+    [maxRightWidth, prefs.sidebarRightOpen, prefs.sidebarRightWidth, setSelectedNodeId, updatePrefs, viewportWidth]
+  );
+
+  useEffect(() => {
+    setFocusedBlockId(null);
+  }, [selectedNodeId, project.activeCanvasId]);
 
   const canvasNodeContextValue = useMemo(
     () => ({
       openTableModal: handleOpenTableModal,
-      openMarkdownModal: handleOpenMarkdownModal,
+      openMarkdownModal: handleFocusMarkdownInDrawer,
       focusNode,
       jumpToCanvasNode,
       jumpToShortId,
@@ -859,7 +926,7 @@ const CanvasWorkspace: React.FC = () => {
     }),
     [
       focusNode,
-      handleOpenMarkdownModal,
+      handleFocusMarkdownInDrawer,
       handleOpenTableModal,
       handleRequestDeleteNode,
       jumpToCanvasNode,
@@ -1076,7 +1143,20 @@ const CanvasWorkspace: React.FC = () => {
               )}
 
               {prefs.sidebarRightOpen ? (
-                <section className="w-64 xl:w-80 shrink-0 border-l border-slate-200 dark:border-slate-800 bg-white dark:bg-[#161b22] flex flex-col min-h-0 overflow-hidden">
+                <section
+                  style={{ width: clampedRightWidth }}
+                  className="relative shrink-0 border-l border-slate-200 dark:border-slate-800 bg-white dark:bg-[#161b22] flex flex-col min-h-0 overflow-hidden"
+                >
+                  {/* Draggable left-edge handle for fluid canvas + writing side-by-side */}
+                  <div
+                    role="separator"
+                    aria-orientation="vertical"
+                    aria-label="拖动调整右侧写作抽屉宽度"
+                    title="左右拖动调整写作区宽度（双击重置为 360px）"
+                    onMouseDown={handleStartResizeRightDrawer}
+                    onDoubleClick={() => updatePrefs({ sidebarRightWidth: 360 })}
+                    className="absolute inset-y-0 left-0 w-1.5 -ml-0.5 z-30 cursor-col-resize hover:bg-indigo-500/60 active:bg-indigo-500 transition-colors"
+                  />
                   <div className="flex items-stretch border-b border-slate-200 dark:border-slate-800 text-xs shrink-0">
                     <button
                       type="button"
@@ -1104,6 +1184,17 @@ const CanvasWorkspace: React.FC = () => {
                     </button>
                     <button
                       type="button"
+                      onClick={handleToggleRightWidth}
+                      title={isRightDrawerWide ? '切回标准宽度 (360px)' : '展开宽屏写作抽屉（左侧画布保持可见）'}
+                      aria-label={isRightDrawerWide ? '切回标准宽度' : '展开宽屏写作抽屉'}
+                      className={`px-2 border-b-2 border-transparent hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors ${
+                        isRightDrawerWide ? 'text-indigo-500 dark:text-indigo-400' : 'text-slate-400 hover:text-slate-200'
+                      }`}
+                    >
+                      <ChevronsLeftRight className="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      type="button"
                       onClick={handleToggleRightSidebar}
                       title="收起右侧栏 (Ctrl+\)"
                       className="px-2 border-b-2 border-transparent text-slate-400 hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800"
@@ -1121,8 +1212,10 @@ const CanvasWorkspace: React.FC = () => {
                       }
                       onFocusNode={focusNode}
                       onJumpToCanvasNode={jumpToCanvasNode}
+                      onJumpToShortId={jumpToShortId}
                       onTogglePin={handleTogglePin}
                       onRequestDeleteNode={handleRequestDeleteNode}
+                      focusedBlockId={focusedBlockId}
                       isPinned={isSelectedPinned}
                       onNotify={showToast}
                     />
@@ -1205,6 +1298,10 @@ const CanvasWorkspace: React.FC = () => {
               setSelectedNodeId(nodeId);
               setTraceRootId(nodeId);
               showToast('已高亮上下游影响链（按 Esc 清除）');
+            }}
+            onResetNodeSize={nodeId => {
+              resetNodeSize(nodeId);
+              showToast('已恢复节点默认尺寸（可 Ctrl+Z 撤销）');
             }}
             onDeleteNode={handleRequestDeleteNode}
             onFocusNode={focusNode}

@@ -26,9 +26,17 @@ export function getLayoutedNodes(
     marginy: 48
   });
 
+  const getNodeSize = (node: GameNode) => {
+    const styleW = typeof node.style?.width === 'number' ? node.style.width : undefined;
+    const styleH = typeof node.style?.height === 'number' ? node.style.height : undefined;
+    return {
+      width: styleW ?? node.measured?.width ?? DEFAULT_WIDTH,
+      height: styleH ?? node.measured?.height ?? DEFAULT_HEIGHT
+    };
+  };
+
   nodes.forEach(node => {
-    const width = node.measured?.width ?? DEFAULT_WIDTH;
-    const height = node.measured?.height ?? DEFAULT_HEIGHT;
+    const { width, height } = getNodeSize(node);
     graph.setNode(node.id, { width, height });
   });
 
@@ -43,8 +51,7 @@ export function getLayoutedNodes(
   return nodes.map(node => {
     const pos = graph.node(node.id);
     if (!pos) return node;
-    const width = node.measured?.width ?? DEFAULT_WIDTH;
-    const height = node.measured?.height ?? DEFAULT_HEIGHT;
+    const { width, height } = getNodeSize(node);
     return {
       ...node,
       position: {

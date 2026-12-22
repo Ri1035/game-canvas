@@ -8,6 +8,7 @@ import {
   Maximize2,
   Pin,
   Plus,
+  RotateCcw,
   Trash2,
   Unlock
 } from 'lucide-react';
@@ -32,6 +33,7 @@ interface ContextMenuProps {
   onToggleLock: (nodeId: string, locked: boolean) => void;
   onTogglePin: (nodeId: string) => void;
   onTraceNode: (nodeId: string) => void;
+  onResetNodeSize: (nodeId: string) => void;
   onDeleteNode: (nodeId: string) => void;
   onFocusNode: (nodeId: string) => void;
   onUpdateEdgeTemplate: (edgeId: string, templateId: string) => void;
@@ -51,6 +53,7 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
   onToggleLock,
   onTogglePin,
   onTraceNode,
+  onResetNodeSize,
   onDeleteNode,
   onFocusNode,
   onUpdateEdgeTemplate,
@@ -202,6 +205,18 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
           >
             <GitBranch className="w-3.5 h-3.5 text-cyan-400" /> 追踪上下游影响链
           </button>
+          {(typeof target.node.style?.width === 'number' || typeof target.node.style?.height === 'number') && (
+            <button
+              type="button"
+              onClick={() => {
+                onResetNodeSize(target.node.id);
+                onClose();
+              }}
+              className={itemCls}
+            >
+              <RotateCcw className="w-3.5 h-3.5 text-slate-400" /> 恢复默认尺寸
+            </button>
+          )}
           <div className="my-1 border-t border-slate-200 dark:border-slate-800" />
           <button
             type="button"

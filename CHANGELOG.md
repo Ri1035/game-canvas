@@ -2,6 +2,34 @@
 
 版本号严格采用两段格式（逢 10 进 1）：`v1.0` → `v1.1` → … → `v1.9` → `v2.0`。
 
+## v2.6 (2026-12-22)
+
+### 新增
+- **所见即所得（WYSIWYG）Markdown 写作体验（Tiptap v3 + `@tiptap/markdown`）**：
+  - 新增 [src/utils/richMarkdownExtensions.ts](src/utils/richMarkdownExtensions.ts) 与 [src/components/RichMarkdownEditor.tsx](src/components/RichMarkdownEditor.tsx)：默认直接渲染标题、加粗、斜体、删除线、列表、引用、代码块与分割线，底层保持 100% 标准 Markdown 无损存储与双向同步。
+  - **选中文字悬浮格式气泡栏**：拖选正文即在选区上方弹出快捷格式栏（标题 / 加粗 / 斜体 / 删除线 / 行内代码 / 引用 / 待办 / 清除格式），并采用稳定引用避免重复触发事务循环。
+  - **输入 `/` 唤出斜杠快捷块菜单**：支持中英文关键字检索（二级/三级标题、无序/有序列表、待办清单、引用、代码块、分割线、插入 `@引用`），中文 IME 组合态安全隔离。
+  - **可点击 `@引用` 蓝色胶囊**：通过自定义 `NodeRefExtension` 原生对接 `@tiptap/markdown` 分词与序列化，将 `@SHORT-ID` / `@SHORT-ID:rowKey` 渲染为可点击跨画布跳转的蓝色胶囊（自动忽略邮箱与行内代码），同时支持光标处输入 `@` 实时补全。
+  - **待办复选框直勾与角落 `MD 源码` 开关**：`- [ ]` / `- [x]` 清单可直接鼠标勾选并实时写回底层 Markdown；右上角保留低调「MD 源码」开关，方便批量粘贴原生 Markdown。
+  - [src/components/InspectorSubViews.tsx](src/components/InspectorSubViews.tsx) 与 [src/components/MarkdownModal.tsx](src/components/MarkdownModal.tsx) 全面接入 `RichMarkdownEditor`。
+- **可拖拽拉宽的右侧写作抽屉（边看画布边写）**：
+  - [src/hooks/useAppSettings.ts](src/hooks/useAppSettings.ts) 新增持久化 `sidebarRightWidth`（`320px ~ 55%` 视口宽）。
+  - [src/App.tsx](src/App.tsx) 为右侧栏增加左边缘自由拖拽调宽手柄（双击复位 `360px`）与顶部一键「窄 / 宽」切换按钮；双击画布卡片上的 Markdown 块默认直接展宽并聚焦至右侧写作抽屉，不再弹出遮挡画布的全屏黑幕（仍保留右上角可选「独立大窗」入口）。
+- **画布节点自由放大缩小与动态正文展示**：
+  - [src/store/useProjectStore.ts](src/store/useProjectStore.ts) 新增 `resizeNode` / `resetNodeSize`（持久化于 `node.style.width / height`，支持边界钳制与单步 `Ctrl+Z` 撤销）；[src/utils/autoLayout.ts](src/utils/autoLayout.ts) 适配自定义宽高防止排版重叠。
+  - [src/components/CanvasNode.tsx](src/components/CanvasNode.tsx) 集成 `@xyflow/react` 原生 `<NodeResizer />`（8 手柄自由拖宽/拖高，拖动实时跟手；仅拖宽时保持高度自适应，主动拖高/拖矮后锁定高度并启用卡片内 `nowheel` 独立滚轮不误缩放画布）；未拉大时正文默认限 8~10 行防爆屏，拉大/拉高节点自动展示全文；将 LOD 折叠阈值优化为 `zoom < 0.32`。
+  - [src/components/InspectorPanel.tsx](src/components/InspectorPanel.tsx) 与 [src/components/ContextMenu.tsx](src/components/ContextMenu.tsx) 为自定义尺寸节点新增「恢复默认尺寸」快捷入口。
+
+### 优化与构建
+- [vite.config.ts](vite.config.ts) 细化分包新增 `prosemirror-vendor`（`74 KB` gz）与 `tiptap-vendor`（`96 KB` gz），全量生产构建保持 **0 警告**。
+
+### 测试与打包
+- 新增 [src/__tests__/richMarkdown.test.ts](src/__tests__/richMarkdown.test.ts)（4 项），Vitest 提升至 **8 文件 / 37 项全通**；Rust `cargo test` **9/9 全通**，`cargo clippy --all-targets -- -D warnings` **0 警告**；浏览器实机验证所见即所得写作、选中悬浮气泡、`/` 菜单、`@DATA-03` 胶囊跨画布跳转、抽屉宽窄切换与鼠标拖拽 8 手柄缩放/复位全部正常。
+- 完成 `npm run tauri:build` 正式打包：产出简体中文 Windows NSIS 安装包 **`2.83 MiB`**（`2,971,814` 字节，`节点地图/节点地图-KOKA_v2.6_x64-setup.exe`）与独立主程序 **`9.07 MiB`**（`9,515,008` 字节，`节点地图/节点地图-KOKA_v2.6.exe`）。
+
+### 变更
+- 按逢 10 进 1 规则升级应用与项目数据版本至 `v2.6`（`Cargo.toml` / `package.json` 机器清单记为 `2.6.0`），同步更新 [README.md](README.md) 与 [docs/PLAN.md](docs/PLAN.md)。
+
 ## v2.5 (2026-12-22)
 
 ### 新增

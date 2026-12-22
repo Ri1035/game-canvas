@@ -1,5 +1,13 @@
-import React, { useEffect } from 'react';
-import { Handle, Position, useStore, useUpdateNodeInternals, type NodeProps } from '@xyflow/react';
+import React, { useEffect, useRef, useState } from 'react';
+import {
+  Handle,
+  NodeResizer,
+  Position,
+  useStore,
+  useUpdateNodeInternals,
+  type NodeProps,
+  type ResizeParams
+} from '@xyflow/react';
 import {
   ChevronDown,
   ChevronRight,
@@ -62,15 +70,33 @@ const IMAGE_SIZE_LABELS: { key: ImagePreviewSize; label: string }[] = [
 
 export const CanvasNode: React.FC<NodeProps<GameNode>> = ({ id, data, selected }) => {
   const zoom = useStore(s => s.transform[2]);
-  const isZoomedOut = zoom < 0.45;
+  const isZoomedOut = zoom < 0.32;
   const updateNodeInternals = useUpdateNodeInternals();
 
   const updateBlock = useProjectStore(s => s.updateBlock);
+  const pushHistory = useProjectStore(s => s.pushHistory);
+  const resizeNode = useProjectStore(s => s.resizeNode);
+  const selectedNodeId = useProjectStore(s => s.selectedNodeId);
   const project = useProjectStore(s => s.project);
+  const currentNode = useProjectStore(s => {
+    const active = s.project.canvases.find(c => c.id === s.project.activeCanvasId);
+    return active?.nodes.find(n => n.id === id);
+  });
   const edges = useProjectStore(s => {
     const active = s.project.canvases.find(c => c.id === s.project.activeCanvasId);
     return active?.edges ?? EMPTY_EDGES;
   });
+
+  const isSelected = Boolean(selected || selectedNodeId === id);
+  const customWidth =
+    typeof currentNode?.style?.width === 'number' ? currentNode.style.width : undefined;
+  const customHeight =
+    typeof currentNode?.style?.height === 'number' ? currentNode.style.height : undefined;
+  const [liveSize, setLiveSize] = useState<{ width: number; height?: number } | null>(null);
+  const resizeStartHeightRef = useRef<number | null>(null);
+  const effectiveWidth = liveSize?.width ?? customWidth ?? 320;
+  const effectiveHeight = liveSize?.height ?? customHeight;
+  const isExpandedCard = effectiveWidth >= 380 || effectiveHeight !== undefined;
   const {
     openTableModal,
     openMarkdownModal,
@@ -111,7 +137,39 @@ export const CanvasNode: React.FC<NodeProps<GameNode>> = ({ id, data, selected }
 
   useEffect(() => {
     updateNodeInternals(id);
-  }, [id, isZoomedOut, data.ports.length, updateNodeInternals]);
+  }, [id, isZoomedOut, data.ports.length, customWidth, customHeight, updateNodeInternals]);
+
+  const handleResizeStart = (_event: unknown, params: ResizeParams) => {
+    pushHistory();
+    resizeStartHeightRef.current = params.height;
+    setLiveSize({ width: params.width, height: customHeight });
+  };
+
+  const handleResize = (_event: unknown, params: ResizeParams) => {
+    const startH = resizeStartHeightRef.current;
+    const heightChanged = startH !== null && Math.abs(params.height - startH) > 3;
+    setLiveSize({
+      width: params.width,
+      height: heightChanged || customHeight !== undefined ? params.height : undefined
+    });
+  };
+
+  const handleResizeEnd = (_event: unknown, params: ResizeParams) => {
+    const startH = resizeStartHeightRef.current;
+    const heightChanged = startH !== null && Math.abs(params.height - startH) > 3;
+    const nextSize: { width?: number; height?: number; x?: number; y?: number } = {
+      width: params.width,
+      x: params.x,
+      y: params.y
+    };
+    if (heightChanged || customHeight !== undefined) {
+      nextSize.height = params.height;
+    }
+    setLiveSize(null);
+    resizeNode(id, nextSize, false);
+    resizeStartHeightRef.current = null;
+    window.requestAnimationFrame(() => updateNodeInternals(id));
+  };
 
   const renderCellContent = (val: string) => {
     const tokenRegex = /(^|[\s,;/()（）])(@[A-Za-z0-9_-]+(?::[A-Za-z0-9_-]+)?)/g;
@@ -156,7 +214,7 @@ export const CanvasNode: React.FC<NodeProps<GameNode>> = ({ id, data, selected }
             }
           : undefined
       }
-      className={`rounded-xl border transition-all shadow-lg select-none ${
+      className={`rounded-xl border transition-shadow shadow-lg select-none flex flex-col box-border ${
         portalTarget ? 'border-dashed' : ''
       } ${isDimmed ? 'opacity-25' : 'opacity-100'} ${
         isWalkthroughCurrent
@@ -167,14 +225,32 @@ export const CanvasNode: React.FC<NodeProps<GameNode>> = ({ id, data, selected }
           ? 'ring-2 ring-cyan-400 border-cyan-400'
           : isDownstream
           ? 'ring-2 ring-amber-400 border-amber-400'
-          : selected
+          : isSelected
           ? 'ring-2 ring-indigo-500 border-indigo-400'
           : portalTarget
           ? 'border-indigo-400/70'
           : 'border-slate-300 dark:border-slate-700/80'
       } bg-white dark:bg-[#161b22] text-slate-900 dark:text-slate-100`}
-      style={{ width: isZoomedOut ? 260 : 320 }}
+      style={
+        isZoomedOut
+          ? { width: customWidth ? Math.min(customWidth, 340) : 260 }
+          : {
+              width: liveSize ? liveSize.width : customWidth !== undefined ? '100%' : 320,
+              height: liveSize?.height ?? (customHeight !== undefined ? '100%' : undefined)
+            }
+      }
     >
+      <NodeResizer
+        nodeId={id}
+        isVisible={Boolean(isSelected && !isZoomedOut)}
+        minWidth={240}
+        maxWidth={960}
+        minHeight={140}
+        maxHeight={1200}
+        onResizeStart={handleResizeStart}
+        onResize={handleResize}
+        onResizeEnd={handleResizeEnd}
+      />
       {/* Default generic Left/Right handles */}
       <Handle
         type="target"
@@ -255,7 +331,7 @@ export const CanvasNode: React.FC<NodeProps<GameNode>> = ({ id, data, selected }
             >
               {statusMeta.label}
             </span>
-            {selected && (
+            {isSelected && (
               <button
                 type="button"
                 onClick={e => {
@@ -287,7 +363,11 @@ export const CanvasNode: React.FC<NodeProps<GameNode>> = ({ id, data, selected }
       {/* Detailed blocks (hidden when zoomed out for clean LOD) */}
       {!isZoomedOut && (
         <>
-        <div className="p-2.5 space-y-2.5 max-h-[460px] overflow-y-auto overflow-x-hidden nodrag">
+        <div
+          className={`p-2.5 space-y-2.5 overflow-y-auto overflow-x-hidden nodrag nowheel ${
+            effectiveHeight !== undefined ? 'flex-1 min-h-0' : 'max-h-[540px]'
+          }`}
+        >
           {portalTarget && !portalSrcNode && (
             <div className="text-xs text-red-400 italic py-2 text-center">
               源节点已删除或移动，可在右侧删除此代理节点
@@ -313,7 +393,7 @@ export const CanvasNode: React.FC<NodeProps<GameNode>> = ({ id, data, selected }
                       openMarkdownModal(id, block.id);
                     }
                   }}
-                  title={portalTarget ? '代理节点：双击跳转到源节点编辑' : '双击打开宽屏 Markdown 分屏编辑'}
+                  title={portalTarget ? '代理节点：双击跳转到源节点编辑' : '双击在右侧所见即所得写作抽屉编辑'}
                   className="rounded-lg bg-slate-50 dark:bg-[#0d1117] border border-slate-200 dark:border-slate-800 p-2 cursor-pointer hover:border-indigo-500/70 transition-colors"
                 >
                   <div className="flex items-center justify-between gap-1.5 text-[11px] text-slate-400 mb-1 font-medium">
@@ -334,19 +414,19 @@ export const CanvasNode: React.FC<NodeProps<GameNode>> = ({ id, data, selected }
                       className="text-[10px] text-indigo-400 hover:text-indigo-300 flex items-center gap-0.5 shrink-0"
                     >
                       <Maximize2 className="w-2.5 h-2.5" />
-                      {portalTarget ? '跳源节点' : '编辑'}
+                      {portalTarget ? '跳源节点' : '写作'}
                     </button>
                   </div>
-                  <div className="line-clamp-6 overflow-hidden">
+                  <div className={isExpandedCard ? '' : 'max-h-[196px] overflow-hidden'}>
                     {block.content ? (
                       <MarkdownPreview content={block.content} compact onJumpToShortId={jumpToShortId} />
                     ) : (
-                      <span className="text-xs text-slate-400">（双击宽屏编辑内容）</span>
+                      <span className="text-xs text-slate-400">（双击在右侧抽屉写作）</span>
                     )}
                   </div>
-                  {totalLines > 6 && (
+                  {!isExpandedCard && totalLines > 8 && (
                     <div className="text-[10px] text-center pt-1 mt-1 border-t border-slate-200/70 dark:border-slate-800/70 text-slate-400">
-                      共 {totalLines} 行 · 双击查看全部
+                      共 {totalLines} 行 · 拖大节点看全文或双击写作
                     </div>
                   )}
                 </div>
