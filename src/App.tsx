@@ -10,15 +10,24 @@ import {
   type OnConnectStartParams
 } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
-import { History, Search, X } from 'lucide-react';
+import { History, Search, SlidersHorizontal, Wand2, X } from 'lucide-react';
 import { CanvasNode, CanvasNodeContext } from './components/CanvasNode';
 import { SidebarTree } from './components/SidebarTree';
 import { InspectorPanel } from './components/InspectorPanel';
+import { AssistantPanel } from './components/AssistantPanel';
+import { AiSettingsModal } from './components/AiSettingsModal';
 import { TopToolbar } from './components/TopToolbar';
 import { TableModal, parseTsvText } from './components/TableModal';
 import { useProjectStore, type ConnectOrigin } from './store/useProjectStore';
 import { fsAdapter } from './adapters/fsAdapter';
 import { buildAgentExportPackage } from './utils/markdownExporter';
+import { buildTaskPromptMarkdown, type LintIssue } from './services/canvasAgent';
+import {
+  DEFAULT_AI_SETTINGS,
+  loadAiSettings,
+  saveAiSettings,
+  type AiSettings
+} from './services/aiClient';
 import { NODE_TEMPLATES } from './templates/starterTemplates';
 import { NODE_TYPE_META, type SnapshotMeta, type TableBlock } from './types/schema';
 
@@ -74,6 +83,9 @@ const CanvasWorkspace: React.FC = () => {
   const [snapshotsOpen, setSnapshotsOpen] = useState(false);
   const [snapshotLabel, setSnapshotLabel] = useState('');
   const [snapshots, setSnapshots] = useState<SnapshotMeta[]>([]);
+  const [rightPanelTab, setRightPanelTab] = useState<'inspector' | 'assistant'>('inspector');
+  const [aiSettings, setAiSettings] = useState<AiSettings>(DEFAULT_AI_SETTINGS);
+  const [aiSettingsOpen, setAiSettingsOpen] = useState(false);
   const [exportPreview, setExportPreview] = useState<{
     files: Record<string, string>;
     activeFile: string;
@@ -99,6 +111,9 @@ const CanvasWorkspace: React.FC = () => {
   // Initial load: desktop restores last opened directory; browser reads localStorage
   useEffect(() => {
     let cancelled = false;
+    loadAiSettings().then(s => {
+      if (!cancelled) setAiSettings(s);
+    });
     (async () => {
       if (fsAdapter.isDesktop()) {
         const lastDir = await fsAdapter.getLastProjectDir();
@@ -192,6 +207,52 @@ const CanvasWorkspace: React.FC = () => {
       showToast(`导出失败：${String(err)}`);
     }
   }, [markSaved, projectDir, saveExportSnapshot, showToast]);
+
+  const handleExportTaskPrompt = useCallback(async () => {
+    try {
+      const state = useProjectStore.getState();
+      const content = buildTaskPromptMarkdown(state.project, state.selectedNodeId);
+      const files = { 'TASK_PROMPT.md': content };
+      const res = await fsAdapter.exportMarkdownPackage(projectDir, files);
+      setExportPreview({
+        files,
+        activeFile: 'TASK_PROMPT.md',
+        summary: `已生成施工任务包 TASK_PROMPT.md · ${res.location}`
+      });
+      showToast('已生成 exports/TASK_PROMPT.md');
+    } catch (err) {
+      showToast(`生成施工包失败：${String(err)}`);
+    }
+  }, [projectDir, showToast]);
+
+  const handleSaveAiSettings = useCallback(
+    async (next: AiSettings) => {
+      await saveAiSettings(next);
+      setAiSettings(next);
+      showToast(`已保存模型配置：${next.model || next.baseUrl}`);
+    },
+    [showToast]
+  );
+
+  const handleJumpToIssue = useCallback(
+    (issue: LintIssue) => {
+      if (!issue.nodeId) return;
+      const targetCanvas = useProjectStore.getState().project.canvases.find(c => c.id === issue.canvasId);
+      const targetNode = targetCanvas?.nodes.find(n => n.id === issue.nodeId);
+      if (!targetCanvas || !targetNode) return;
+      setActiveCanvas(targetCanvas.id);
+      setSelectedNodeId(targetNode.id);
+      window.setTimeout(() => {
+        const w = targetNode.measured?.width ?? 320;
+        const h = targetNode.measured?.height ?? 200;
+        setCenter(targetNode.position.x + w / 2, targetNode.position.y + h / 2, {
+          zoom: Math.max(getZoom(), 0.9),
+          duration: 420
+        });
+      }, 60);
+    },
+    [getZoom, setActiveCanvas, setCenter, setSelectedNodeId]
+  );
 
   const handleAutoLayout = useCallback(() => {
     applyAutoLayout('LR');
@@ -324,7 +385,7 @@ const CanvasWorkspace: React.FC = () => {
   // Smart Paste on empty canvas (image / TSV table / markdown text)
   useEffect(() => {
     const onPaste = (e: ClipboardEvent) => {
-      if (tableModalState || searchOpen || snapshotsOpen || exportPreview) return;
+      if (tableModalState || searchOpen || snapshotsOpen || exportPreview || aiSettingsOpen) return;
       const target = e.target as HTMLElement | null;
       if (
         target &&
@@ -427,7 +488,7 @@ const CanvasWorkspace: React.FC = () => {
 
     window.addEventListener('paste', onPaste);
     return () => window.removeEventListener('paste', onPaste);
-  }, [addNodeWithBlock, exportPreview, projectDir, screenToFlowPosition, searchOpen, showToast, snapshotsOpen, tableModalState]);
+  }, [addNodeWithBlock, aiSettingsOpen, exportPreview, projectDir, screenToFlowPosition, searchOpen, showToast, snapshotsOpen, tableModalState]);
 
   // Global keyboard shortcuts
   useEffect(() => {
@@ -441,6 +502,7 @@ const CanvasWorkspace: React.FC = () => {
         setSearchOpen(false);
         setSnapshotsOpen(false);
         setExportPreview(null);
+        setAiSettingsOpen(false);
         return;
       }
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
@@ -525,6 +587,8 @@ const CanvasWorkspace: React.FC = () => {
     >
       <div className="h-screen w-screen flex flex-col bg-slate-100 dark:bg-[#0d1117] text-slate-900 dark:text-slate-100">
         <TopToolbar
+          rightPanelTab={rightPanelTab}
+          onToggleAssistant={() => setRightPanelTab(prev => (prev === 'assistant' ? 'inspector' : 'assistant'))}
           onSelectFolder={handleSelectFolder}
           onSaveProject={handleSaveProject}
           onExportMarkdown={handleExportMarkdown}
@@ -616,12 +680,58 @@ const CanvasWorkspace: React.FC = () => {
             )}
           </main>
 
-          <InspectorPanel
-            onOpenTableModal={(nodeId, blockId) => setTableModalState({ nodeId, blockId })}
-            onFocusNode={focusNode}
-            onNotify={showToast}
-          />
+          <section className="w-80 shrink-0 border-l border-slate-200 dark:border-slate-800 bg-white dark:bg-[#161b22] flex flex-col min-h-0 overflow-hidden">
+            <div className="grid grid-cols-2 border-b border-slate-200 dark:border-slate-800 text-xs shrink-0">
+              <button
+                type="button"
+                onClick={() => setRightPanelTab('inspector')}
+                className={`py-2 flex items-center justify-center gap-1.5 border-b-2 transition-colors ${
+                  rightPanelTab === 'inspector'
+                    ? 'border-indigo-500 text-indigo-500 dark:text-indigo-300 font-semibold'
+                    : 'border-transparent text-slate-400 hover:text-slate-600 dark:hover:text-slate-200'
+                }`}
+              >
+                <SlidersHorizontal className="w-3.5 h-3.5" />
+                属性检查
+              </button>
+              <button
+                type="button"
+                onClick={() => setRightPanelTab('assistant')}
+                className={`py-2 flex items-center justify-center gap-1.5 border-b-2 transition-colors ${
+                  rightPanelTab === 'assistant'
+                    ? 'border-indigo-500 text-indigo-500 dark:text-indigo-300 font-semibold'
+                    : 'border-transparent text-slate-400 hover:text-slate-600 dark:hover:text-slate-200'
+                }`}
+              >
+                <Wand2 className="w-3.5 h-3.5" />
+                智能助手
+              </button>
+            </div>
+            {rightPanelTab === 'inspector' ? (
+              <InspectorPanel
+                onOpenTableModal={(nodeId, blockId) => setTableModalState({ nodeId, blockId })}
+                onFocusNode={focusNode}
+                onNotify={showToast}
+              />
+            ) : (
+              <AssistantPanel
+                settings={aiSettings}
+                onOpenSettings={() => setAiSettingsOpen(true)}
+                onExportTaskPrompt={handleExportTaskPrompt}
+                onJumpToIssue={handleJumpToIssue}
+                onNotify={showToast}
+              />
+            )}
+          </section>
         </div>
+
+        {aiSettingsOpen && (
+          <AiSettingsModal
+            initialSettings={aiSettings}
+            onSave={handleSaveAiSettings}
+            onClose={() => setAiSettingsOpen(false)}
+          />
+        )}
 
         {/* Wide Table Editor Modal */}
         {activeTableInfo && (
@@ -770,7 +880,7 @@ const CanvasWorkspace: React.FC = () => {
                   <X className="w-4 h-4" />
                 </button>
               </div>
-              <div className="flex gap-1.5 px-4 py-2 border-b border-slate-200 dark:border-slate-800 overflow-x-auto bg-slate-50 dark:bg-[#0d1117]">
+              <div className="flex gap-1.5 px-4 py-2 border-b border-slate-200 dark:border-slate-800 overflow-x-auto shrink-0 bg-slate-50 dark:bg-[#0d1117]">
                 {Object.keys(exportPreview.files).map(fname => (
                   <button
                     key={fname}

@@ -6,7 +6,7 @@
 
 ## 版本与仓库
 
-- 当前版本：`v1.0`
+- 当前版本：`v1.1`
 - 版本规则：两段版本号，逢 10 进 1（`v1.0` → `v1.1` → … → `v1.9` → `v2.0`）
 - 变更日志：[CHANGELOG.md](CHANGELOG.md)
 - 开发路线图：[docs/PLAN.md](docs/PLAN.md)
@@ -24,6 +24,10 @@
   - 默认左右通用连接点 + 自定义具名输入/输出口 + 关联节点一键平滑飞跃聚焦
   - `Ctrl+K` 全局搜索节点/正文/表格并跨画布跳转，右下角小地图与语义缩放 LOD
 - **Markdown 规格包导出**：一键导出 `INDEX.md`（含 Mermaid 拓扑图）、分画布 `.md`（含 `<!-- node:ID -->` 锚点与上下游关系）和增量变更单 `CHANGES.md`。
+- **内置智能助手与画布补丁引擎**：
+  - 支持 **Ollama**、**LM Studio**、**OpenAI 兼容**、**DeepSeek** 预设，桌面端经由 Rust `reqwest` 转发避免 CORS；API Key 独立存于系统应用配置目录，绝不写入 `project.json`。
+  - 标准化画布补丁协议（`create_nodes` / `update_nodes` / `delete_nodes` / `create_edges` / `delete_edges` / `auto_layout`），整批修改支持单步 `Ctrl+Z` 完全撤销。
+  - 内置扩写选中节点、灵感批量建图、离线静态逻辑体检（点击跳转定位）、体检并修补、跨表数值验算，以及离线导出 `exports/TASK_PROMPT.md` 施工包。
 - **单步撤销与双主题**：`Ctrl+Z` / `Ctrl+Y` 撤销重做，默认暗黑工作台与一键浅色切换。
 
 ## 本地项目目录结构
@@ -75,6 +79,9 @@ npm run tauri:build
 │   ├── templates/starterTemplates.ts# 项目初始模版与节点快捷模版
 │   ├── utils/markdownExporter.ts    # Markdown + Mermaid + CHANGES 导出器
 │   ├── utils/autoLayout.ts          # 基于 @dagrejs/dagre 的自动分层排版
+│   ├── services/
+│   │   ├── aiClient.ts              # OpenAI 兼容 / Ollama / LM Studio 客户端与独立配置
+│   │   └── canvasAgent.ts           # 画布补丁协议、静态体检与 TASK_PROMPT 导出
 │   ├── store/useProjectStore.ts     # Zustand 状态与单步撤销历史栈
 │   └── components/                  # 画布节点、宽屏表格弹窗、检查器、目录树、顶部工具栏
 ├── docs/PLAN.md                     # 产品规则与迭代路线图

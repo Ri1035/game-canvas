@@ -11,7 +11,7 @@
   "app": {
     "windows": [
       {
-        "title": "GameCanvas · 游戏设定画布 v1.0",
+        "title": "GameCanvas · 游戏设定画布 v1.1",
         "width": 1440,
         "height": 900,
         "minWidth": 1024,

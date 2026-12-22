@@ -103,7 +103,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
     const srcNode = nodeMap.get(selectedEdge.source);
     const dstNode = nodeMap.get(selectedEdge.target);
     return (
-      <aside className="w-80 shrink-0 border-l border-slate-200 dark:border-slate-800 bg-white dark:bg-[#161b22] p-4 flex flex-col gap-4 overflow-y-auto">
+      <aside className="flex-1 min-h-0 p-4 flex flex-col gap-4 overflow-y-auto">
         <div className="flex items-center justify-between">
           <h3 className="text-sm font-bold">连线属性</h3>
           <button
@@ -175,7 +175,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
 
   if (!selectedNode) {
     return (
-      <aside className="w-80 shrink-0 border-l border-slate-200 dark:border-slate-800 bg-white dark:bg-[#161b22] p-5 flex flex-col justify-center items-center text-center text-slate-400 text-xs gap-2">
+      <aside className="flex-1 min-h-0 p-5 flex flex-col justify-center items-center text-center text-slate-400 text-xs gap-2">
         <div className="text-sm font-semibold text-slate-600 dark:text-slate-300">属性检查器 (Inspector)</div>
         <p>点击画布中的任意节点或连线，在这里编辑长文本、表格、图片、端口和开发状态。</p>
         <p className="text-[11px] opacity-80">提示：空白处 Ctrl+V 可智能粘贴图片、TSV 表格或文本节点。</p>
@@ -189,7 +189,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
 
   return (
     <aside
-      className="w-80 shrink-0 border-l border-slate-200 dark:border-slate-800 bg-white dark:bg-[#161b22] p-4 flex flex-col gap-4 overflow-y-auto"
+      className="flex-1 min-h-0 p-4 flex flex-col gap-4 overflow-y-auto"
       onPaste={e => handlePasteImage(e, selectedNode.id)}
     >
       <div className="flex items-center justify-between gap-2">

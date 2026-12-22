@@ -2,6 +2,26 @@
 
 版本号严格采用两段格式（逢 10 进 1）：`v1.0` → `v1.1` → … → `v1.9` → `v2.0`。
 
+## v1.1 (2026-12-22)
+
+### 新增
+- 新增 Rust 后端安全配置与模型代理命令（[src-tauri/src/lib.rs](src-tauri/src/lib.rs)）：基于 `reqwest` 0.12（纯 `rustls-tls`）转发 `GET /models` 与 `POST /chat/completions`，绕开 WebView CORS；独立存储 `app_config_dir()/ai_settings.json`，确保 API Key 永不写入 `project.json`。
+- 新增模型客户端 [src/services/aiClient.ts](src/services/aiClient.ts) 与设置弹窗 [src/components/AiSettingsModal.tsx](src/components/AiSettingsModal.tsx)：内置 **Ollama**、**LM Studio**、**OpenAI 兼容**、**DeepSeek** 预设，支持密钥显隐、模型列表拉取与创造度调节。
+- 新增标准化画布补丁引擎 [src/services/canvasAgent.ts](src/services/canvasAgent.ts)：
+  - 支持 `create_nodes`（含同批 `tempId` 互连）、`update_nodes`、`delete_nodes`、`create_edges`、`delete_edges`、`auto_layout`。
+  - 严守操作前单次 `pushHistory()`，整批修改支持一键 `Ctrl+Z` 完整撤回。
+  - 支持 `<think>` 标签剥离、代码块与平衡括号容错 JSON 提取，以及上下文序列化（严格排除图片块）。
+  - 内置离线静态逻辑体检（`lintProject`：孤岛节点、死胡同 UI、断链连线、重复短 ID、空规格节点）与离线施工任务包生成器（`buildTaskPromptMarkdown` → `exports/TASK_PROMPT.md`）。
+- 新增右侧可切换双标签工作台（`属性检查` / `智能助手`）及 [src/components/AssistantPanel.tsx](src/components/AssistantPanel.tsx)，内置 6 个快捷入口：扩写选中节点、灵感批量建图、本地静态体检、体检并修补、跨表数值验算、导出施工包。
+- 顶部工具栏新增「助手」快捷切换按钮，点击体检问题条目可直接跨画布平滑飞跃定位。
+
+### 修复
+- 修复导出预览弹窗文件名标签栏在长文本时缺少 `shrink-0` 导致标签被垂直压缩裁切的问题。
+
+### 变更
+- 升级应用与项目数据版本至 `v1.1`（`Cargo.toml` / `package.json` 机器清单因工具链 SemVer 限制记为 `1.1.0`）。
+- Rust 单元测试新增 `normalize_openai_endpoint_handles_slashes_and_rejects_invalid`（共 6 项全通）。
+
 ## v1.0 (2026-12-22)
 
 ### 新增

@@ -43,19 +43,20 @@ GameCanvas 是一款面向个人独立游戏策划与编码协作的可视化节
 
 ## 4. 迭代路线图
 
-### v1.0（当前里程碑）：Tauri v2 Rust 重构与交互基线
+### v1.0（已完成）：Tauri v2 Rust 重构与交互基线
 - 完整切换至 Tauri v2 Rust 后端，移除 Electron 依赖与旧脚本。
 - 实现目录选择与记忆、原子写入 `project.json`、`assets/` 归档与安全协议加载、防路径穿越导出及 `.snapshots/` 后端接口。
 - 修复基线问题：边框配色优先级、TSV 粘贴裁切空白列、重名画布导出冲突、Mermaid 节点 ID 清洗、`onConnect` 虚线继承、切换画布自动 `fitView`、短 ID 编辑与端口对齐、SVG 图片粘贴解析。
 - 补齐交互手感：拖线到空白处速建节点并连线、Inspector/端口平滑飞跃聚焦、空白处 `Ctrl+V` 智能粘贴、Dagre 一键自动整理布局、图片预览小/中/大尺寸切换。
 - 建立公开 GitHub 仓库、`docs/PLAN.md`、`CHANGELOG.md` 与干净无水印的代码库。
 
-### v1.1（下一步）：内置模型助手与画布指令引擎
-- 新增 `src/services/aiClient.ts` 与设置弹窗：支持 OpenAI 兼容协议及 Ollama / LM Studio 预设，密钥仅存本地独立配置。
+### v1.1（已完成）：内置模型助手与画布指令引擎
+- 新增 Rust 后端 `reqwest`（`rustls-tls`）代理与独立 `ai_settings.json` 存储，API Key 与 `project.json` 彻底隔离。
+- 新增 `src/services/aiClient.ts` 与设置弹窗：支持 OpenAI 兼容、DeepSeek、Ollama、LM Studio 预设与模型列表拉取。
 - 新增 `src/services/canvasAgent.ts`：定义 `create_nodes` / `update_nodes` / `delete_nodes` / `create_edges` / `delete_edges` / `auto_layout` 协议，整批操作前单次 `pushHistory()`。
-- 右侧可切换助手面板，提供 5 项快捷工作流：选中节点扩写填表、一句话批量生成、逻辑体检修补、跨表数值验算、选区导出 `TASK_PROMPT.md`。
+- 右侧双标签升级（`属性检查` / `智能助手`），提供扩写选中节点、灵感批量建图、本地静态体检、体检修补、跨表数值验算、导出 `exports/TASK_PROMPT.md` 六项快捷入口。
 
-### v1.2：Markdown 反向导回与自定义模版
+### v1.2（下一步）：Markdown 反向导回与自定义模版
 - 新增 `src/utils/markdownImporter.ts`：解析 `<!-- node:ID -->` 锚点并增量更新节点文本与表格（保留坐标与图片块），支持新节点追加与单步撤销。
 - 节点支持“存为自定义模版”，本地持久化到左侧模版栏并支持删除。
 

@@ -4,11 +4,12 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::fs;
 use std::path::{Component, Path, PathBuf};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tauri::{AppHandle, Manager};
 use tauri_plugin_dialog::DialogExt;
 
 const SETTINGS_FILE: &str = "settings.json";
+const AI_SETTINGS_FILE: &str = "ai_settings.json";
 const PROJECT_FILE: &str = "project.json";
 const ASSETS_DIR: &str = "assets";
 const EXPORTS_DIR: &str = "exports";
@@ -18,6 +19,34 @@ const SNAPSHOTS_DIR: &str = ".snapshots";
 #[serde(rename_all = "camelCase")]
 struct AppSettings {
     last_project_dir: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AiSettings {
+    pub preset_id: String,
+    pub base_url: String,
+    pub api_key: String,
+    pub model: String,
+    pub temperature: f32,
+}
+
+impl Default for AiSettings {
+    fn default() -> Self {
+        Self {
+            preset_id: "ollama".to_string(),
+            base_url: "http://localhost:11434/v1".to_string(),
+            api_key: String::new(),
+            model: "qwen2.5:7b".to_string(),
+            temperature: 0.4,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ChatMessage {
+    pub role: String,
+    pub content: String,
 }
 
 #[derive(Debug, Serialize)]
@@ -75,7 +104,8 @@ fn sanitize_label(label: &str) -> String {
     let cleaned: String = label
         .chars()
         .map(|c| {
-            if c.is_alphanumeric() || c == '-' || c == '_' || (c >= '\u{4e00}' && c <= '\u{9fff}') {
+            if c.is_alphanumeric() || c == '-' || c == '_' || ('\u{4e00}'..='\u{9fff}').contains(&c)
+            {
                 c
             } else {
                 '_'
@@ -88,6 +118,18 @@ fn sanitize_label(label: &str) -> String {
     } else {
         trimmed.chars().take(48).collect()
     }
+}
+
+fn normalize_openai_endpoint(base_url: &str, suffix: &str) -> Result<String, String> {
+    let trimmed = base_url.trim().trim_end_matches('/');
+    if trimmed.is_empty() {
+        return Err("Base URL 不能为空".to_string());
+    }
+    if !(trimmed.starts_with("http://") || trimmed.starts_with("https://")) {
+        return Err("Base URL 必须以 http:// 或 https:// 开头".to_string());
+    }
+    let clean_suffix = suffix.trim_start_matches('/');
+    Ok(format!("{trimmed}/{clean_suffix}"))
 }
 
 fn resolve_safe_relative(base_dir: &Path, rel_path: &str) -> Result<PathBuf, String> {
@@ -194,16 +236,16 @@ fn atomic_write_text(target: &Path, content: &str) -> Result<(), String> {
     atomic_write_bytes(target, content.as_bytes())
 }
 
-fn settings_path(app: &AppHandle) -> Result<PathBuf, String> {
+fn config_file_path(app: &AppHandle, file_name: &str) -> Result<PathBuf, String> {
     let dir = app
         .path()
         .app_config_dir()
         .map_err(|e| format!("获取应用配置目录失败: {e}"))?;
-    Ok(dir.join(SETTINGS_FILE))
+    Ok(dir.join(file_name))
 }
 
 fn load_settings(app: &AppHandle) -> AppSettings {
-    let Ok(path) = settings_path(app) else {
+    let Ok(path) = config_file_path(app, SETTINGS_FILE) else {
         return AppSettings::default();
     };
     fs::read_to_string(path)
@@ -213,7 +255,7 @@ fn load_settings(app: &AppHandle) -> AppSettings {
 }
 
 fn save_last_dir(app: &AppHandle, dir_path: &str) {
-    if let Ok(path) = settings_path(app) {
+    if let Ok(path) = config_file_path(app, SETTINGS_FILE) {
         let settings = AppSettings {
             last_project_dir: Some(dir_path.to_string()),
         };
@@ -229,7 +271,11 @@ fn allow_project_scope(app: &AppHandle, dir_path: &Path) -> Result<(), String> {
         .map_err(|e| format!("注册本地资源访问权限失败: {e}"))
 }
 
-fn write_asset_to_dir(dir_path: &Path, filename: &str, base64_data: &str) -> Result<(String, PathBuf), String> {
+fn write_asset_to_dir(
+    dir_path: &Path,
+    filename: &str,
+    base64_data: &str,
+) -> Result<(String, PathBuf), String> {
     let assets_dir = dir_path.join(ASSETS_DIR);
     fs::create_dir_all(&assets_dir).map_err(|e| format!("创建 assets 目录失败: {e}"))?;
 
@@ -264,7 +310,10 @@ fn write_asset_to_dir(dir_path: &Path, filename: &str, base64_data: &str) -> Res
     Ok((format!("{ASSETS_DIR}/{final_name}"), target))
 }
 
-fn write_exports_to_dir(dir_path: &Path, files_map: &HashMap<String, String>) -> Result<ExportResult, String> {
+fn write_exports_to_dir(
+    dir_path: &Path,
+    files_map: &HashMap<String, String>,
+) -> Result<ExportResult, String> {
     let export_dir = dir_path.join(EXPORTS_DIR);
     fs::create_dir_all(&export_dir).map_err(|e| format!("创建 exports 目录失败: {e}"))?;
     let mut written = Vec::with_capacity(files_map.len());
@@ -280,7 +329,11 @@ fn write_exports_to_dir(dir_path: &Path, files_map: &HashMap<String, String>) ->
     })
 }
 
-fn write_snapshot_to_dir(dir_path: &Path, label: &str, json_string: &str) -> Result<SnapshotEntry, String> {
+fn write_snapshot_to_dir(
+    dir_path: &Path,
+    label: &str,
+    json_string: &str,
+) -> Result<SnapshotEntry, String> {
     let snap_dir = dir_path.join(SNAPSHOTS_DIR);
     fs::create_dir_all(&snap_dir).map_err(|e| format!("创建快照目录失败: {e}"))?;
     let ts = unix_ms_now();
@@ -311,7 +364,10 @@ fn list_snapshots_in_dir(dir_path: &Path) -> Result<Vec<SnapshotEntry>, String> 
         let file_name = item.file_name().to_string_lossy().to_string();
         let meta = item.metadata().ok();
         let size_bytes = meta.map(|m| m.len()).unwrap_or(0);
-        let stem = path.file_stem().and_then(|s| s.to_str()).unwrap_or(&file_name);
+        let stem = path
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .unwrap_or(&file_name);
         let (created_at_ms, label) = if let Some((ts_str, lbl)) = stem.split_once("__") {
             (ts_str.parse::<u128>().unwrap_or(0), lbl.to_string())
         } else {
@@ -407,7 +463,11 @@ fn save_asset(
 }
 
 #[tauri::command]
-fn resolve_asset_path(app: AppHandle, dir_path: String, asset_path: String) -> Result<Option<String>, String> {
+fn resolve_asset_path(
+    app: AppHandle,
+    dir_path: String,
+    asset_path: String,
+) -> Result<Option<String>, String> {
     let dir = PathBuf::from(&dir_path);
     if !dir.is_dir() {
         return Ok(None);
@@ -421,13 +481,20 @@ fn resolve_asset_path(app: AppHandle, dir_path: String, asset_path: String) -> R
 }
 
 #[tauri::command]
-fn export_files(dir_path: String, files_map: HashMap<String, String>) -> Result<ExportResult, String> {
+fn export_files(
+    dir_path: String,
+    files_map: HashMap<String, String>,
+) -> Result<ExportResult, String> {
     let dir = PathBuf::from(&dir_path);
     write_exports_to_dir(&dir, &files_map)
 }
 
 #[tauri::command]
-fn save_snapshot(dir_path: String, label: String, json_string: String) -> Result<SnapshotEntry, String> {
+fn save_snapshot(
+    dir_path: String,
+    label: String,
+    json_string: String,
+) -> Result<SnapshotEntry, String> {
     let dir = PathBuf::from(&dir_path);
     write_snapshot_to_dir(&dir, &label, &json_string)
 }
@@ -445,6 +512,118 @@ fn read_snapshot(dir_path: String, file_name: String) -> Result<String, String> 
     fs::read_to_string(&target).map_err(|e| format!("读取快照失败: {e}"))
 }
 
+#[tauri::command]
+fn load_ai_settings(app: AppHandle) -> AiSettings {
+    let Ok(path) = config_file_path(&app, AI_SETTINGS_FILE) else {
+        return AiSettings::default();
+    };
+    fs::read_to_string(path)
+        .ok()
+        .and_then(|s| serde_json::from_str::<AiSettings>(&s).ok())
+        .unwrap_or_default()
+}
+
+#[tauri::command]
+fn save_ai_settings(app: AppHandle, settings: AiSettings) -> Result<(), String> {
+    let path = config_file_path(&app, AI_SETTINGS_FILE)?;
+    let json =
+        serde_json::to_string_pretty(&settings).map_err(|e| format!("序列化模型配置失败: {e}"))?;
+    atomic_write_text(&path, &json)
+}
+
+#[tauri::command]
+async fn ai_list_models(base_url: String, api_key: String) -> Result<Vec<String>, String> {
+    let url = normalize_openai_endpoint(&base_url, "models")?;
+    let client = reqwest::Client::builder()
+        .timeout(Duration::from_secs(15))
+        .build()
+        .map_err(|e| format!("初始化 HTTP 客户端失败: {e}"))?;
+
+    let mut req = client.get(&url);
+    if !api_key.trim().is_empty() {
+        req = req.bearer_auth(api_key.trim());
+    }
+
+    let resp = req
+        .send()
+        .await
+        .map_err(|e| format!("连接模型服务失败 ({url}): {e}"))?;
+    let status = resp.status();
+    let body = resp
+        .text()
+        .await
+        .map_err(|e| format!("读取模型列表响应失败: {e}"))?;
+
+    if !status.is_success() {
+        return Err(format!("模型服务返回错误 {status}: {body}"));
+    }
+
+    let parsed: serde_json::Value =
+        serde_json::from_str(&body).map_err(|e| format!("解析模型列表 JSON 失败: {e}"))?;
+    let mut models = Vec::new();
+    if let Some(arr) = parsed.get("data").and_then(|v| v.as_array()) {
+        for item in arr {
+            if let Some(id) = item.get("id").and_then(|v| v.as_str()) {
+                models.push(id.to_string());
+            }
+        }
+    }
+    models.sort();
+    Ok(models)
+}
+
+#[tauri::command]
+async fn ai_chat_completion(
+    base_url: String,
+    api_key: String,
+    model: String,
+    messages: Vec<ChatMessage>,
+    temperature: f32,
+) -> Result<String, String> {
+    if model.trim().is_empty() {
+        return Err("请先配置模型名称".to_string());
+    }
+    let url = normalize_openai_endpoint(&base_url, "chat/completions")?;
+    let client = reqwest::Client::builder()
+        .timeout(Duration::from_secs(120))
+        .build()
+        .map_err(|e| format!("初始化 HTTP 客户端失败: {e}"))?;
+
+    let payload = serde_json::json!({
+        "model": model.trim(),
+        "messages": messages,
+        "temperature": temperature.clamp(0.0, 2.0)
+    });
+
+    let mut req = client.post(&url).json(&payload);
+    if !api_key.trim().is_empty() {
+        req = req.bearer_auth(api_key.trim());
+    }
+
+    let resp = req
+        .send()
+        .await
+        .map_err(|e| format!("请求模型接口失败 ({url}): {e}"))?;
+    let status = resp.status();
+    let body = resp
+        .text()
+        .await
+        .map_err(|e| format!("读取模型响应失败: {e}"))?;
+
+    if !status.is_success() {
+        let preview: String = body.chars().take(400).collect();
+        return Err(format!("模型接口返回错误 {status}: {preview}"));
+    }
+
+    let parsed: serde_json::Value =
+        serde_json::from_str(&body).map_err(|e| format!("解析模型响应 JSON 失败: {e}"))?;
+    let content = parsed
+        .pointer("/choices/0/message/content")
+        .and_then(|v| v.as_str())
+        .ok_or_else(|| "响应缺少 choices[0].message.content 字段".to_string())?;
+    Ok(content.to_string())
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -459,7 +638,11 @@ pub fn run() {
             export_files,
             save_snapshot,
             list_snapshots,
-            read_snapshot
+            read_snapshot,
+            load_ai_settings,
+            save_ai_settings,
+            ai_list_models,
+            ai_chat_completion
         ])
         .run(tauri::generate_context!())
         .expect("error while running GameCanvas application");
@@ -491,6 +674,20 @@ mod tests {
         assert!(resolve_safe_relative(&base, "INDEX.md").is_ok());
         assert!(resolve_safe_relative(&base, "nested/doc.md").is_ok());
         let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn normalize_openai_endpoint_handles_slashes_and_rejects_invalid() {
+        assert_eq!(
+            normalize_openai_endpoint("http://localhost:11434/v1/", "chat/completions").unwrap(),
+            "http://localhost:11434/v1/chat/completions"
+        );
+        assert_eq!(
+            normalize_openai_endpoint("https://api.openai.com/v1", "/models").unwrap(),
+            "https://api.openai.com/v1/models"
+        );
+        assert!(normalize_openai_endpoint("ftp://bad.host/v1", "models").is_err());
+        assert!(normalize_openai_endpoint("   ", "models").is_err());
     }
 
     #[test]
@@ -536,7 +733,7 @@ mod tests {
         bad.insert("../escape.md".to_string(), "nope".to_string());
         assert!(write_exports_to_dir(&base, &bad).is_err());
 
-        let snap = write_snapshot_to_dir(&base, "v1.0_里程碑", "{\"ok\":true}").unwrap();
+        let snap = write_snapshot_to_dir(&base, "v1.1_里程碑", "{\"ok\":true}").unwrap();
         let list = list_snapshots_in_dir(&base).unwrap();
         assert_eq!(list.len(), 1);
         assert_eq!(list[0].file_name, snap.file_name);
