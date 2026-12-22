@@ -2,6 +2,33 @@
 
 版本号严格采用两段格式（逢 10 进 1）：`v1.0` → `v1.1` → … → `v1.9` → `v2.0`。
 
+## v2.9 (2026-12-23)
+
+### 新增
+- **顶栏瘦身与高危操作二次确认保护**：
+  - [src/components/CanvasModals.tsx](src/components/CanvasModals.tsx)：新增通用 `<ConfirmDialog />` 二次确认弹窗组件，支持危险红/常规蓝两种视觉层级。
+  - [src/components/TopToolbar.tsx](src/components/TopToolbar.tsx) 与 [src/App.tsx](src/App.tsx)：顶部工具栏新增项目目录状态胶囊（已绑定显示当前目录名；未绑定显示「未绑目录 · 存本地」并支持一键绑定目录），将「打开/切换目录」「导入 MD」「版本快照」与 4 套「切换项目模版」收纳进「更多项目操作」下拉菜单，大幅降低顶栏拥挤度。
+  - 切换项目模版与左侧栏删除画布（[src/components/SidebarTree.tsx](src/components/SidebarTree.tsx)）全面接入 `<ConfirmDialog />` 二次确认，防止误操作丢失画布内容。
+- **右侧栏表格块就地轻编辑（`InlineQuickTable`）**：
+  - [src/components/InspectorSubViews.tsx](src/components/InspectorSubViews.tsx)：右侧属性栏中的表格块不再仅显示只读预览，支持直接点击任意单元格就地编辑、实时落盘并单步 `Ctrl+Z` 撤销，提供「`+ 添加一行`」、单行快速删除、默认展示前 6/10 行并支持一键展开全部行；宽屏大表仍保留块头「宽屏表」直达入口。
+- **左侧模版拖拽精准落点与新建自动聚焦标题**：
+  - [src/components/SidebarTree.tsx](src/components/SidebarTree.tsx)、[src/components/InspectorPanel.tsx](src/components/InspectorPanel.tsx) 与 [src/App.tsx](src/App.tsx)：左侧「新建画布分组框」、全部预设模版与自定义模版全面支持 HTML5 拖拽（`application/x-koka-template`），拖放到画布任意位置经 `screenToFlowPosition` 与 16px 网格吸附精准创建节点/分组；新建后自动展开右侧属性头部并聚焦全选「节点标题」输入框，拿来即写。
+- **画布双击连线就地速编气泡**：
+  - [src/App.tsx](src/App.tsx)：为 `<ReactFlow>` 接入 `onEdgeDoubleClick`，双击画布任意连线或连线文字标签即在落点处弹出就地速编浮层，支持自动聚焦修改连线标签与 6 个连线样式彩色点一键套用，回车提交且单步 `Ctrl+Z` 可完整撤回。
+- **Rust 本地回环模型直连与真实 TCP HTTP SSE 端到端联调**：
+  - [src-tauri/src/ai_proxy.rs](src-tauri/src/ai_proxy.rs)：新增 `is_loopback_url` 与 `.no_proxy()` 无代理直连连接池（`local_short_client` / `local_chat_client` / `local_stream_client`），彻底避免系统开启本机代理时无法访问本地 Ollama / LM Studio；清理后端 `AiSettings::default().model` 残留默认值 `qwen2.5:7b`；抽离共用生产函数 `execute_chat_completion_stream`，基于真实本地 TCP HTTP 服务新增 3 项端到端集成测试（多字节中文 UTF-8 跨 TCP 分片拆包流式解码 + `[DONE]`、首帧后 `cancel_stream` 即时中止并释放槽位、非 SSE JSON 回退解析）。
+
+### 修复
+- **Windows 并行开发 Vite 文件锁崩溃修复**：[vite.config.ts](vite.config.ts) 在 `server.watch.ignored` 中新增 `**/src-tauri/**`，根治 Windows 下边运行 `vite` 边编译 Rust 时因监听 `.dll` 产物触发 `EBUSY` 崩溃的问题。
+
+### 测试与打包
+- Vitest **9 文件 / 43 项全通**；Rust `cargo test` 提升至 **13/13 全通**（含全部 3 项真实本地 TCP HTTP SSE 集成测试）；`cargo clippy --all-targets -- -D warnings` **0 警告**；Vite 6 生产构建 **0 警告**。
+- 本地 Chromium 实机验收通过：顶栏目录状态胶囊与「更多项目操作」菜单、切换模版二次确认弹窗、宽栏表格 `12 行 × 8 列` 就地增行与改格、9 项 `draggable` 模版拖拽与新建自动聚焦标题、自动排版后双击连线标签弹出速编气泡并回车保存全部通过。
+- 完成 `npm run tauri:build` 正式打包、本机卸载旧版重装启动验收（主窗口标题 `节点地图-KOKA v2.9`）并同步发布 GitHub Release `v2.9`：产出简体中文 Windows NSIS 安装包 **`2.90 MiB`**（`3,040,839` 字节，`节点地图/节点地图-KOKA_v2.9_x64-setup.exe`）与独立主程序 **`9.31 MiB`**（`9,766,912` 字节，`节点地图/节点地图-KOKA_v2.9.exe`）。
+
+### 变更
+- 按逢 10 进 1 规则升级应用与项目数据版本至 `v2.9`（`Cargo.toml` / `package.json` 机器清单记为 `2.9.0`），同步更新 [README.md](README.md) 与 [docs/PLAN.md](docs/PLAN.md)。
+
 ## v2.8 (2026-12-23)
 
 ### 新增

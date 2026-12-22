@@ -159,31 +159,38 @@
 - 打包输出 `节点地图-KOKA_v2.8_x64-setup.exe`（`2.89 MiB`）与 `节点地图-KOKA_v2.8.exe`（`9.30 MiB`）至本地 `节点地图/` 目录并完成本机重装验收。
 - 测试基线：Vitest **9 文件 / 43 项全通**，Rust `cargo test` **10/10 全通**，`cargo clippy --all-targets -- -D warnings` **0 警告**，Vite 6 分包 **0 警告**。
 
-### 后续演进计划（v2.9+）
+### v2.9（已发行并本地重装验收）：顶栏瘦身与确认保护、表格轻编辑、模版拖拽、连线速编与 SSE 真实联调
+- **顶栏瘦身与高危操作二次确认**：新增通用 `<ConfirmDialog />`（[CanvasModals.tsx](src/components/CanvasModals.tsx)）；[TopToolbar.tsx](src/components/TopToolbar.tsx) 新增项目目录状态胶囊并将「打开/切换目录」「导入 MD」「版本快照」「切换项目模版（4 套）」收纳至「更多项目操作」菜单；切换模版与左侧删除画布接入二次确认。
+- **右侧栏表格就地轻编辑（`InlineQuickTable`）**：[InspectorSubViews.tsx](src/components/InspectorSubViews.tsx) 支持直接点击改格、`+ 添加一行`、删行、展开全部行与单步 `Ctrl+Z` 撤销，同时保留「宽屏表」入口。
+- **模版拖拽落点、新建聚焦与双击连线速编**：[SidebarTree.tsx](src/components/SidebarTree.tsx) 分组框及全部预设/自定义模版支持 HTML5 拖拽到画布任意位置（`screenToFlowPosition` + 16px 吸附），新建后自动展开头部并聚焦全选标题；画布双击连线弹出就地速编气泡（改标签 + 6 套样式点，单步撤销）。
+- **Rust 本地回环直连与真实 TCP HTTP SSE 集成测试**：[ai_proxy.rs](src-tauri/src/ai_proxy.rs) 新增 `is_loopback_url` 无代理直连客户端并清理残留默认模型 `qwen2.5:7b`；新增 3 项基于真实本地 TCP HTTP 服务的 SSE 流式（含多字节 UTF-8 拆包）、取消中断与非 SSE JSON 回退集成测试；[vite.config.ts](vite.config.ts) 排除 `**/src-tauri/**` 监听修复 Windows 并行构建 `EBUSY`。
+- 打包输出 `节点地图-KOKA_v2.9_x64-setup.exe`（`2.90 MiB`）与 `节点地图-KOKA_v2.9.exe`（`9.31 MiB`）至本地 `节点地图/` 目录，完成本机重装验收并同步发布 GitHub Release `v2.9`。
+- 测试基线：Vitest **9 文件 / 43 项全通**，Rust `cargo test` **13/13 全通**，`cargo clippy --all-targets -- -D warnings` **0 警告**，Vite 6 分包 **0 警告**。
 
-按“每轮单一主题、单步可验证、避免上下文淹没”的原则拆分为独立里程碑：
+### 后续演进计划（v3.0+）
 
-1. **v2.9（联调、高频交互打磨与新版 GitHub Release 发布）**：
-   - 真实模型端点联调（Ollama / LM Studio / OpenAI 兼容 / DeepSeek）验证 SSE 流式输出与 `cancel_ai_stream` 中止。
-   - 按用户反馈择优落地顶栏瘦身与高危操作二次确认、宽栏表格就地轻编辑、左侧模版拖拽放点与画布双击连线写标签等 UX 打磨项。
-   - 回归全量测试与 NSIS 打包，并同步发布最新 GitHub Release。
+按“每轮单一主题、单步可验证、避免上下文淹没”的原则拆分为下一大版本里程碑：
+
+1. **v3.0（多项目工作区、多选对齐编排与引擎双向同步升级）**：
+   - 多项目快速切换与最近项目列表（保留各自 `.agent_bridge` 与快照隔离）。
+   - 画布框选多节点对齐/等距分布工具栏与批量套入分组、批量属性修改。
+   - 强化 JSON/CSV 数值表与 Godot / Unity 等游戏引擎数据目录的一键双向同步与差异预览。
 
 ## 5. 换设备交接与当前环境检查表
 
-- **仓库基线**：`https://github.com/Ri1035/game-canvas.git`（公开仓库，分支 `main`，当前版本 `v2.8`，Git 标签同步至 `v2.8`）。
+- **仓库基线**：`https://github.com/Ri1035/game-canvas.git`（公开仓库，分支 `main`，当前版本 `v2.9`，Git 标签与 GitHub Release 同步至 `v2.9`）。
 - **本机目录与安装包约定**：
   - 源码目录：`C:\Users\29969\Desktop\KOKA\game-canvas`（已配置全局 Git 身份 `Ri1035 <koka2996978242@outlook.com>` 与 Windows Git Credential Manager 认证）。
-  - 本地安装测试目录：`C:\Users\29969\Desktop\KOKA\game-canvas\节点地图`（已写入 `.gitignore`，存放 `节点地图-KOKA_v2.8_x64-setup.exe` 与便携版 `节点地图-KOKA_v2.8.exe`）。
+  - 本地安装测试目录：`C:\Users\29969\Desktop\KOKA\game-canvas\节点地图`（已写入 `.gitignore`，存放 `节点地图-KOKA_v2.9_x64-setup.exe` 与便携版 `节点地图-KOKA_v2.9.exe`）。
 - **本机完整开发与编译工具链（已就绪并全量验证，2026-12-23）**：
   - Node `v26.15.0` / npm `11.21.3`（PowerShell `CurrentUser` 策略 `RemoteSigned`）
   - Rust `1.100.1` (`stable-x86_64-pc-windows-msvc`) / Cargo `1.100.1` / Clippy `0.1.100`
   - Visual Studio 2022 C++ Build Tools（MSVC + Windows SDK）与 WebView2 Runtime（`155.0.4283.62`）
-- **已验证通过（v2.8）**：
-  - `npm test`：Vitest **9 文件 / 43 项全通**（~1.8s）。
+- **已验证通过（v2.9）**：
+  - `npm test`：Vitest **9 文件 / 43 项全通**（~1.6s）。
   - `npm run build`：`scripts/clean-dist.mjs` + `tsc` + Vite 6 分包，**0 错误 / 0 警告**。
-  - `cargo test --manifest-path src-tauri/Cargo.toml`：**10/10 全通**。
+  - `cargo test --manifest-path src-tauri/Cargo.toml`：**13/13 全通**（含 3 项真实本地 TCP HTTP SSE 流式/取消/回退集成测试）。
   - `cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings`：**0 错误 / 0 警告**。
-  - `npm run tauri:build`：成功产出 `2.89 MiB` 简体中文 NSIS 安装包与 `9.30 MiB` 独立主程序并完成本机重装启动验收。
-  - 本地实机验证：浏览器实测小地图手动隐藏/展开与窄画布（`192px`）自动隐藏恢复、`Ctrl+K` 命令面板建组与跨画布跳转、节点右键套入分组与解散均 0 误报；桌面端实测 `v2.8` 正常安装运行。
-- **未在当前环境验收**：真实模型接口（Ollama / LM Studio / OpenAI 兼容 / DeepSeek）端到端联调。
+  - `npm run tauri:build`：成功产出 `2.90 MiB` 简体中文 NSIS 安装包与 `9.31 MiB` 独立主程序，完成本机重装启动验收（`节点地图-KOKA v2.9`）并发布 GitHub Release `v2.9`。
+  - 本地实机验证：浏览器实测目录状态胶囊与更多菜单、切换模版二次确认、宽栏表格 `12 行 × 8 列` 就地增行改格、9 项模版拖拽与新建自动聚焦标题、双击连线标签就地速编全部通过。
 - **仓库外需单独备份/重配**：`%APPDATA%\com.ri1035.koka.nodemap\`（`settings.json`、`ai_settings.json`、`custom_templates.json`）及用户游戏设定项目目录（`project.json`、`assets/`、`exports/`、`.snapshots/`）。

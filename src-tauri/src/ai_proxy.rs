@@ -23,7 +23,7 @@ impl Default for AiSettings {
             preset_id: "ollama".to_string(),
             base_url: "http://localhost:11434/v1".to_string(),
             api_key: String::new(),
-            model: "qwen2.5:7b".to_string(),
+            model: String::new(),
             temperature: 0.4,
         }
     }
@@ -42,10 +42,28 @@ pub enum StreamChunkEvent {
     Done,
 }
 
+fn is_loopback_url(url: &str) -> bool {
+    let lower = url.trim().to_ascii_lowercase();
+    let rest = lower
+        .strip_prefix("http://")
+        .or_else(|| lower.strip_prefix("https://"))
+        .unwrap_or("");
+    let host_port = rest.split('/').next().unwrap_or("");
+    host_port == "localhost"
+        || host_port.starts_with("localhost:")
+        || host_port == "127.0.0.1"
+        || host_port.starts_with("127.0.0.1:")
+        || host_port == "[::1]"
+        || host_port.starts_with("[::1]:")
+}
+
 pub struct AiRuntimeState {
     short_client: reqwest::Client,
+    local_short_client: reqwest::Client,
     chat_client: reqwest::Client,
+    local_chat_client: reqwest::Client,
     stream_client: reqwest::Client,
+    local_stream_client: reqwest::Client,
     active_streams: Mutex<HashMap<String, Arc<AtomicBool>>>,
 }
 
@@ -55,21 +73,63 @@ impl AiRuntimeState {
             .timeout(Duration::from_secs(15))
             .build()
             .map_err(|e| format!("初始化模型列表客户端失败: {e}"))?;
+        let local_short_client = reqwest::Client::builder()
+            .no_proxy()
+            .timeout(Duration::from_secs(15))
+            .build()
+            .map_err(|e| format!("初始化本地模型列表客户端失败: {e}"))?;
         let chat_client = reqwest::Client::builder()
             .timeout(Duration::from_secs(120))
             .build()
             .map_err(|e| format!("初始化对话客户端失败: {e}"))?;
+        let local_chat_client = reqwest::Client::builder()
+            .no_proxy()
+            .timeout(Duration::from_secs(120))
+            .build()
+            .map_err(|e| format!("初始化本地对话客户端失败: {e}"))?;
         let stream_client = reqwest::Client::builder()
             .connect_timeout(Duration::from_secs(20))
             .build()
             .map_err(|e| format!("初始化流式客户端失败: {e}"))?;
+        let local_stream_client = reqwest::Client::builder()
+            .no_proxy()
+            .connect_timeout(Duration::from_secs(20))
+            .build()
+            .map_err(|e| format!("初始化本地流式客户端失败: {e}"))?;
 
         Ok(Self {
             short_client,
+            local_short_client,
             chat_client,
+            local_chat_client,
             stream_client,
+            local_stream_client,
             active_streams: Mutex::new(HashMap::new()),
         })
+    }
+
+    fn pick_short_client(&self, url: &str) -> &reqwest::Client {
+        if is_loopback_url(url) {
+            &self.local_short_client
+        } else {
+            &self.short_client
+        }
+    }
+
+    fn pick_chat_client(&self, url: &str) -> &reqwest::Client {
+        if is_loopback_url(url) {
+            &self.local_chat_client
+        } else {
+            &self.chat_client
+        }
+    }
+
+    fn pick_stream_client(&self, url: &str) -> &reqwest::Client {
+        if is_loopback_url(url) {
+            &self.local_stream_client
+        } else {
+            &self.stream_client
+        }
     }
 
     pub fn register_stream(&self, request_id: &str) -> Arc<AtomicBool> {
@@ -137,6 +197,155 @@ pub fn parse_sse_delta(line: &str) -> Option<String> {
         .map(|s| s.to_string())
 }
 
+#[allow(clippy::too_many_arguments)]
+pub async fn execute_chat_completion_stream<F>(
+    state: &AiRuntimeState,
+    base_url: &str,
+    api_key: &str,
+    model: &str,
+    messages: &[ChatMessage],
+    temperature: f32,
+    request_id: Option<String>,
+    mut on_event: F,
+) -> Result<String, String>
+where
+    F: FnMut(StreamChunkEvent),
+{
+    if model.trim().is_empty() {
+        return Err("请先配置模型名称".to_string());
+    }
+
+    let cancel_pair = request_id
+        .filter(|id| !id.trim().is_empty())
+        .map(|id| {
+            let flag = state.register_stream(&id);
+            let guard = StreamRegistrationGuard {
+                state,
+                request_id: id,
+            };
+            (flag, guard)
+        });
+
+    let is_cancelled = || {
+        cancel_pair
+            .as_ref()
+            .is_some_and(|(flag, _)| flag.load(Ordering::SeqCst))
+    };
+
+    let url = normalize_openai_endpoint(base_url, "chat/completions")?;
+    let payload = serde_json::json!({
+        "model": model.trim(),
+        "messages": messages,
+        "temperature": temperature.clamp(0.0, 2.0),
+        "stream": true
+    });
+
+    let mut req = state.pick_stream_client(&url).post(&url).json(&payload);
+    if !api_key.trim().is_empty() {
+        req = req.bearer_auth(api_key.trim());
+    }
+
+    let resp = req
+        .send()
+        .await
+        .map_err(|e| format!("请求模型接口失败 ({url}): {e}"))?;
+
+    if is_cancelled() {
+        return Err("已取消流式输出".to_string());
+    }
+
+    let status = resp.status();
+    let content_type = resp
+        .headers()
+        .get(reqwest::header::CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("")
+        .to_lowercase();
+
+    if !status.is_success() {
+        let body = resp.text().await.unwrap_or_default();
+        let preview: String = body.chars().take(400).collect();
+        return Err(format!("模型接口返回错误 {status}: {preview}"));
+    }
+
+    if content_type.contains("application/json") {
+        let body = resp
+            .text()
+            .await
+            .map_err(|e| format!("读取模型响应失败: {e}"))?;
+        let parsed: serde_json::Value =
+            serde_json::from_str(&body).map_err(|e| format!("解析模型响应 JSON 失败: {e}"))?;
+        let content = parsed
+            .pointer("/choices/0/message/content")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "响应缺少 choices[0].message.content 字段".to_string())?
+            .to_string();
+        if !is_cancelled() {
+            on_event(StreamChunkEvent::Delta(content.clone()));
+            on_event(StreamChunkEvent::Done);
+        }
+        return Ok(content);
+    }
+
+    let mut stream = resp.bytes_stream();
+    let mut line_buf: Vec<u8> = Vec::new();
+    let mut accumulated = String::new();
+    let mut saw_sse = false;
+    let mut raw_fallback: Vec<u8> = Vec::new();
+
+    while let Some(item) = stream.next().await {
+        if is_cancelled() {
+            return Err("已取消流式输出".to_string());
+        }
+        let chunk = item.map_err(|e| format!("读取流式响应中断: {e}"))?;
+        if !saw_sse && raw_fallback.len() < 128 * 1024 {
+            raw_fallback.extend_from_slice(&chunk);
+        }
+        line_buf.extend_from_slice(&chunk);
+        while let Some(pos) = line_buf.iter().position(|&b| b == b'\n') {
+            let line_bytes: Vec<u8> = line_buf.drain(..=pos).collect();
+            let line = String::from_utf8_lossy(&line_bytes);
+            if line.trim_start().starts_with("data:") {
+                saw_sse = true;
+            }
+            if let Some(delta) = parse_sse_delta(&line) {
+                if is_cancelled() {
+                    return Err("已取消流式输出".to_string());
+                }
+                accumulated.push_str(&delta);
+                on_event(StreamChunkEvent::Delta(delta));
+            }
+        }
+    }
+
+    if !is_cancelled() && !line_buf.is_empty() {
+        let line = String::from_utf8_lossy(&line_buf);
+        if line.trim_start().starts_with("data:") {
+            saw_sse = true;
+        }
+        if let Some(delta) = parse_sse_delta(&line) {
+            accumulated.push_str(&delta);
+            on_event(StreamChunkEvent::Delta(delta));
+        }
+    }
+
+    if !is_cancelled() && !saw_sse && accumulated.is_empty() && !raw_fallback.is_empty() {
+        let raw_text = String::from_utf8_lossy(&raw_fallback);
+        if let Ok(parsed) = serde_json::from_str::<serde_json::Value>(&raw_text) {
+            if let Some(content) = parsed
+                .pointer("/choices/0/message/content")
+                .and_then(|v| v.as_str())
+            {
+                accumulated = content.to_string();
+                on_event(StreamChunkEvent::Delta(accumulated.clone()));
+            }
+        }
+    }
+
+    on_event(StreamChunkEvent::Done);
+    Ok(accumulated)
+}
+
 #[tauri::command]
 pub fn cancel_ai_stream(state: State<'_, AiRuntimeState>, request_id: String) -> bool {
     state.cancel_stream(&request_id)
@@ -149,7 +358,7 @@ pub async fn ai_list_models(
     api_key: String,
 ) -> Result<Vec<String>, String> {
     let url = normalize_openai_endpoint(&base_url, "models")?;
-    let mut req = state.short_client.get(&url);
+    let mut req = state.pick_short_client(&url).get(&url);
     if !api_key.trim().is_empty() {
         req = req.bearer_auth(api_key.trim());
     }
@@ -201,7 +410,7 @@ pub async fn ai_chat_completion(
         "temperature": temperature.clamp(0.0, 2.0)
     });
 
-    let mut req = state.chat_client.post(&url).json(&payload);
+    let mut req = state.pick_chat_client(&url).post(&url).json(&payload);
     if !api_key.trim().is_empty() {
         req = req.bearer_auth(api_key.trim());
     }
@@ -242,144 +451,33 @@ pub async fn ai_chat_completion_stream(
     request_id: Option<String>,
     on_event: Channel<StreamChunkEvent>,
 ) -> Result<String, String> {
-    if model.trim().is_empty() {
-        return Err("请先配置模型名称".to_string());
-    }
-
-    let cancel_pair = request_id
-        .filter(|id| !id.trim().is_empty())
-        .map(|id| {
-            let flag = state.register_stream(&id);
-            let guard = StreamRegistrationGuard {
-                state: state.inner(),
-                request_id: id,
-            };
-            (flag, guard)
-        });
-
-    let is_cancelled = || {
-        cancel_pair
-            .as_ref()
-            .is_some_and(|(flag, _)| flag.load(Ordering::SeqCst))
-    };
-
-    let url = normalize_openai_endpoint(&base_url, "chat/completions")?;
-    let payload = serde_json::json!({
-        "model": model.trim(),
-        "messages": messages,
-        "temperature": temperature.clamp(0.0, 2.0),
-        "stream": true
-    });
-
-    let mut req = state.stream_client.post(&url).json(&payload);
-    if !api_key.trim().is_empty() {
-        req = req.bearer_auth(api_key.trim());
-    }
-
-    let resp = req
-        .send()
-        .await
-        .map_err(|e| format!("请求模型接口失败 ({url}): {e}"))?;
-
-    if is_cancelled() {
-        return Err("已取消流式输出".to_string());
-    }
-
-    let status = resp.status();
-    let content_type = resp
-        .headers()
-        .get(reqwest::header::CONTENT_TYPE)
-        .and_then(|v| v.to_str().ok())
-        .unwrap_or("")
-        .to_lowercase();
-
-    if !status.is_success() {
-        let body = resp.text().await.unwrap_or_default();
-        let preview: String = body.chars().take(400).collect();
-        return Err(format!("模型接口返回错误 {status}: {preview}"));
-    }
-
-    if content_type.contains("application/json") {
-        let body = resp
-            .text()
-            .await
-            .map_err(|e| format!("读取模型响应失败: {e}"))?;
-        let parsed: serde_json::Value =
-            serde_json::from_str(&body).map_err(|e| format!("解析模型响应 JSON 失败: {e}"))?;
-        let content = parsed
-            .pointer("/choices/0/message/content")
-            .and_then(|v| v.as_str())
-            .ok_or_else(|| "响应缺少 choices[0].message.content 字段".to_string())?
-            .to_string();
-        if !is_cancelled() {
-            let _ = on_event.send(StreamChunkEvent::Delta(content.clone()));
-            let _ = on_event.send(StreamChunkEvent::Done);
-        }
-        return Ok(content);
-    }
-
-    let mut stream = resp.bytes_stream();
-    let mut line_buf: Vec<u8> = Vec::new();
-    let mut accumulated = String::new();
-    let mut saw_sse = false;
-    let mut raw_fallback: Vec<u8> = Vec::new();
-
-    while let Some(item) = stream.next().await {
-        if is_cancelled() {
-            return Err("已取消流式输出".to_string());
-        }
-        let chunk = item.map_err(|e| format!("读取流式响应中断: {e}"))?;
-        if !saw_sse && raw_fallback.len() < 128 * 1024 {
-            raw_fallback.extend_from_slice(&chunk);
-        }
-        line_buf.extend_from_slice(&chunk);
-        while let Some(pos) = line_buf.iter().position(|&b| b == b'\n') {
-            let line_bytes: Vec<u8> = line_buf.drain(..=pos).collect();
-            let line = String::from_utf8_lossy(&line_bytes);
-            if line.trim_start().starts_with("data:") {
-                saw_sse = true;
-            }
-            if let Some(delta) = parse_sse_delta(&line) {
-                if is_cancelled() {
-                    return Err("已取消流式输出".to_string());
-                }
-                accumulated.push_str(&delta);
-                let _ = on_event.send(StreamChunkEvent::Delta(delta));
-            }
-        }
-    }
-
-    if !is_cancelled() && !line_buf.is_empty() {
-        let line = String::from_utf8_lossy(&line_buf);
-        if line.trim_start().starts_with("data:") {
-            saw_sse = true;
-        }
-        if let Some(delta) = parse_sse_delta(&line) {
-            accumulated.push_str(&delta);
-            let _ = on_event.send(StreamChunkEvent::Delta(delta));
-        }
-    }
-
-    if !is_cancelled() && !saw_sse && accumulated.is_empty() && !raw_fallback.is_empty() {
-        let raw_text = String::from_utf8_lossy(&raw_fallback);
-        if let Ok(parsed) = serde_json::from_str::<serde_json::Value>(&raw_text) {
-            if let Some(content) = parsed
-                .pointer("/choices/0/message/content")
-                .and_then(|v| v.as_str())
-            {
-                accumulated = content.to_string();
-                let _ = on_event.send(StreamChunkEvent::Delta(accumulated.clone()));
-            }
-        }
-    }
-
-    let _ = on_event.send(StreamChunkEvent::Done);
-    Ok(accumulated)
+    execute_chat_completion_stream(
+        state.inner(),
+        &base_url,
+        &api_key,
+        &model,
+        &messages,
+        temperature,
+        request_id,
+        |ev| {
+            let _ = on_event.send(ev);
+        },
+    )
+    .await
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::io::{Read, Write};
+    use std::net::TcpListener;
+    use std::thread;
+
+    fn read_http_request(stream: &mut std::net::TcpStream) {
+        let _ = stream.set_read_timeout(Some(Duration::from_secs(2)));
+        let mut buf = [0u8; 4096];
+        let _ = stream.read(&mut buf);
+    }
 
     #[test]
     fn normalize_openai_endpoint_handles_slashes_and_rejects_invalid() {
@@ -393,6 +491,9 @@ mod tests {
         );
         assert!(normalize_openai_endpoint("ftp://bad.host/v1", "models").is_err());
         assert!(normalize_openai_endpoint("   ", "models").is_err());
+        assert!(is_loopback_url("http://localhost:11434/v1/chat/completions"));
+        assert!(is_loopback_url("http://127.0.0.1:1234/v1/models"));
+        assert!(!is_loopback_url("https://api.deepseek.com/v1/chat/completions"));
     }
 
     #[test]
@@ -423,5 +524,158 @@ mod tests {
         assert!(flag.load(Ordering::SeqCst));
         state.unregister_stream("req_1");
         assert!(!state.cancel_stream("req_1"));
+    }
+
+    #[test]
+    fn integration_sse_stream_parses_split_utf8_cjk_and_done() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+
+        let server = thread::spawn(move || {
+            let (mut sock, _) = listener.accept().unwrap();
+            read_http_request(&mut sock);
+            let headers = "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream; charset=utf-8\r\nConnection: close\r\n\r\n";
+            sock.write_all(headers.as_bytes()).unwrap();
+
+            // Split a multi-byte UTF-8 Chinese payload mid-character across TCP writes
+            let line1 = "data: {\"choices\":[{\"delta\":{\"content\":\"战斗系统\"}}]}\n\n".as_bytes();
+            let split_at = line1.len() - 10;
+            sock.write_all(&line1[..split_at]).unwrap();
+            sock.flush().unwrap();
+            thread::sleep(Duration::from_millis(15));
+            sock.write_all(&line1[split_at..]).unwrap();
+            sock.write_all(b": keep-alive\n").unwrap();
+            sock.write_all("data: {\"choices\":[{\"delta\":{\"content\":\"已联调\"}}]}\n\n".as_bytes())
+                .unwrap();
+            sock.write_all(b"data: [DONE]\n\n").unwrap();
+            sock.flush().unwrap();
+        });
+
+        let state = AiRuntimeState::new().unwrap();
+        let base_url = format!("http://{addr}/v1");
+        let msgs = vec![ChatMessage {
+            role: "user".to_string(),
+            content: "hello".to_string(),
+        }];
+
+        let mut chunks: Vec<String> = Vec::new();
+        let mut saw_done = false;
+        let full = tauri::async_runtime::block_on(execute_chat_completion_stream(
+            &state,
+            &base_url,
+            "",
+            "local-test",
+            &msgs,
+            0.3,
+            Some("sse_ok_1".to_string()),
+            |ev| match ev {
+                StreamChunkEvent::Delta(d) => chunks.push(d),
+                StreamChunkEvent::Done => saw_done = true,
+            },
+        ))
+        .unwrap();
+
+        server.join().unwrap();
+        assert_eq!(full, "战斗系统已联调");
+        assert_eq!(chunks, vec!["战斗系统".to_string(), "已联调".to_string()]);
+        assert!(saw_done);
+        assert!(!state.cancel_stream("sse_ok_1"));
+    }
+
+    #[test]
+    fn integration_sse_stream_respects_cancel_and_cleans_slot() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+
+        let server = thread::spawn(move || {
+            let (mut sock, _) = listener.accept().unwrap();
+            read_http_request(&mut sock);
+            let headers = "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n";
+            let _ = sock.write_all(headers.as_bytes());
+            for i in 1..=6 {
+                let frame = format!("data: {{\"choices\":[{{\"delta\":{{\"content\":\"段{i}\"}}}}]}}\n\n");
+                if sock.write_all(frame.as_bytes()).is_err() {
+                    break;
+                }
+                let _ = sock.flush();
+                thread::sleep(Duration::from_millis(25));
+            }
+        });
+
+        let state = AiRuntimeState::new().unwrap();
+        let base_url = format!("http://{addr}/v1");
+        let msgs = vec![ChatMessage {
+            role: "user".to_string(),
+            content: "cancel test".to_string(),
+        }];
+
+        let mut received = Vec::new();
+        let res = tauri::async_runtime::block_on(execute_chat_completion_stream(
+            &state,
+            &base_url,
+            "",
+            "local-test",
+            &msgs,
+            0.3,
+            Some("sse_cancel_1".to_string()),
+            |ev| {
+                if let StreamChunkEvent::Delta(d) = ev {
+                    received.push(d);
+                    state.cancel_stream("sse_cancel_1");
+                }
+            },
+        ));
+
+        let _ = server.join();
+        assert!(res.is_err());
+        assert_eq!(received, vec!["段1".to_string()]);
+        assert!(!state.cancel_stream("sse_cancel_1"));
+    }
+
+    #[test]
+    fn integration_non_sse_json_fallback_returns_content() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+
+        let server = thread::spawn(move || {
+            let (mut sock, _) = listener.accept().unwrap();
+            read_http_request(&mut sock);
+            let body = r#"{"choices":[{"message":{"content":"普通JSON回退成功"}}]}"#;
+            let resp = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                body.len(),
+                body
+            );
+            sock.write_all(resp.as_bytes()).unwrap();
+            sock.flush().unwrap();
+        });
+
+        let state = AiRuntimeState::new().unwrap();
+        let base_url = format!("http://{addr}/v1");
+        let msgs = vec![ChatMessage {
+            role: "user".to_string(),
+            content: "json fallback".to_string(),
+        }];
+
+        let mut deltas = Vec::new();
+        let full = tauri::async_runtime::block_on(execute_chat_completion_stream(
+            &state,
+            &base_url,
+            "",
+            "local-test",
+            &msgs,
+            0.3,
+            None,
+            |ev| {
+                if let StreamChunkEvent::Delta(d) = ev {
+                    deltas.push(d);
+                }
+            },
+        ))
+        .unwrap();
+
+        server.join().unwrap();
+        assert_eq!(full, "普通JSON回退成功");
+        assert_eq!(deltas, vec!["普通JSON回退成功".to_string()]);
     }
 }

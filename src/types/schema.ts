@@ -1,7 +1,7 @@
 import type { Node, Edge } from '@xyflow/react';
 
-export const APP_VERSION = 'v2.8';
-export const SCHEMA_VERSION = '2.8';
+export const APP_VERSION = 'v2.9';
+export const SCHEMA_VERSION = '2.9';
 
 export type NodeCategory =
   | 'flow'

@@ -26,7 +26,7 @@ import {
 } from 'lucide-react';
 import { CanvasNode, CanvasNodeContext } from './components/CanvasNode';
 import { CanvasGroupNode } from './components/CanvasGroupNode';
-import { SidebarTree } from './components/SidebarTree';
+import { KOKA_DND_MIME, SidebarTree, type SidebarDragPayload } from './components/SidebarTree';
 import { InspectorPanel } from './components/InspectorPanel';
 import { AssistantPanel } from './components/AssistantPanel';
 import { AiSettingsModal } from './components/AiSettingsModal';
@@ -42,6 +42,7 @@ import {
   type PaletteNodeItem
 } from './components/CommandPaletteModal';
 import {
+  ConfirmDialog,
   ExportPreviewModal,
   ImportMarkdownModal,
   SnapshotsModal
@@ -81,8 +82,15 @@ import {
   saveAiSettings,
   type AiSettings
 } from './services/aiClient';
-import { NODE_TEMPLATES } from './templates/starterTemplates';
-import { NODE_TYPE_META, type GameEdge, type MarkdownBlock, type SnapshotMeta, type TableBlock } from './types/schema';
+import { NODE_TEMPLATES, type ProjectTemplateId } from './templates/starterTemplates';
+import {
+  EDGE_TEMPLATES,
+  NODE_TYPE_META,
+  type GameEdge,
+  type MarkdownBlock,
+  type SnapshotMeta,
+  type TableBlock
+} from './types/schema';
 
 const nodeTypes: NodeTypes = {
   gameNode: CanvasNode,
@@ -113,9 +121,12 @@ const CanvasWorkspace: React.FC = () => {
     setActiveCanvas,
     setProjectDir,
     loadProjectData,
+    resetFromTemplate,
     markSaved,
     addCanvas,
+    deleteCanvas,
     addNodeFromTemplate,
+    addNodeFromCustomTemplate,
     addNodeAndConnect,
     addNodeWithBlock,
     addGroupNode,
@@ -148,6 +159,20 @@ const CanvasWorkspace: React.FC = () => {
   const [tableModalState, setTableModalState] = useState<{ canvasId: string; nodeId: string; blockId: string } | null>(null);
   const [markdownModalState, setMarkdownModalState] = useState<{ canvasId: string; nodeId: string; blockId: string } | null>(null);
   const [focusedBlockId, setFocusedBlockId] = useState<string | null>(null);
+  const [focusTitleNodeId, setFocusTitleNodeId] = useState<string | null>(null);
+  const [confirmState, setConfirmState] = useState<{
+    title: string;
+    message: string;
+    confirmLabel: string;
+    danger?: boolean;
+    onConfirm: () => void;
+  } | null>(null);
+  const [edgeQuickEdit, setEdgeQuickEdit] = useState<{
+    edgeId: string;
+    screenX: number;
+    screenY: number;
+    draftLabel: string;
+  } | null>(null);
   const [rightDragWidth, setRightDragWidth] = useState<number | null>(null);
   const [viewportWidth, setViewportWidth] = useState<number>(() =>
     typeof window !== 'undefined' ? window.innerWidth : 1440
@@ -758,6 +783,8 @@ const CanvasWorkspace: React.FC = () => {
   const handleShortcutEscape = useCallback(() => {
     setQuickAddMenu(null);
     setContextMenu(null);
+    setConfirmState(null);
+    setEdgeQuickEdit(null);
     setSearchOpen(false);
     setSnapshotsOpen(false);
     setExportPreview(null);
@@ -1238,6 +1265,107 @@ const CanvasWorkspace: React.FC = () => {
     ]
   );
 
+  const handleNodeCreated = useCallback(
+    (nodeId: string) => {
+      setRightPanelTab('inspector');
+      if (!prefs.sidebarRightOpen) {
+        updatePrefs({ sidebarRightOpen: true });
+      }
+      setFocusTitleNodeId(nodeId);
+    },
+    [prefs.sidebarRightOpen, updatePrefs]
+  );
+
+  const handleRequestResetTemplate = useCallback(
+    (tpl: ProjectTemplateId, label: string) => {
+      setConfirmState({
+        title: `确认切换至「${label}」？`,
+        message: '此操作会用所选初始模版替换当前工作区画布与节点。\n如误操作，可随时按 Ctrl+Z 一步撤回。',
+        confirmLabel: '确认切换模版',
+        danger: true,
+        onConfirm: () => {
+          setConfirmState(null);
+          resetFromTemplate(tpl);
+          setViewMode('canvas');
+          window.setTimeout(() => fitView({ padding: 0.16, duration: 280 }), 50);
+          showToast(`已切换至「${label}」（可 Ctrl+Z 撤销）`);
+        }
+      });
+    },
+    [fitView, resetFromTemplate, showToast]
+  );
+
+  const handleRequestDeleteCanvas = useCallback(
+    (canvasId: string, canvasName: string) => {
+      setConfirmState({
+        title: `确认删除画布「${canvasName}」？`,
+        message: '该画布内的全部节点与连线将被移除（不会删除本地磁盘已有导出文件）。\n如误删，可按 Ctrl+Z 一步撤回。',
+        confirmLabel: '确认删除画布',
+        danger: true,
+        onConfirm: () => {
+          setConfirmState(null);
+          deleteCanvas(canvasId);
+          showToast(`已删除画布「${canvasName}」（可 Ctrl+Z 撤销）`);
+        }
+      });
+    },
+    [deleteCanvas, showToast]
+  );
+
+  const handleCanvasDragOver = useCallback((e: React.DragEvent<HTMLElement>) => {
+    const types = Array.from(e.dataTransfer.types);
+    if (types.includes(KOKA_DND_MIME) || types.includes('text/plain')) {
+      e.preventDefault();
+      e.dataTransfer.dropEffect = 'copy';
+    }
+  }, []);
+
+  const handleCanvasDrop = useCallback(
+    (e: React.DragEvent<HTMLElement>) => {
+      const raw = e.dataTransfer.getData(KOKA_DND_MIME) || e.dataTransfer.getData('text/plain');
+      if (!raw) return;
+      let payload: SidebarDragPayload | null = null;
+      try {
+        const parsed = JSON.parse(raw) as SidebarDragPayload;
+        if (parsed && (parsed.kind === 'group' || parsed.kind === 'template' || parsed.kind === 'custom')) {
+          payload = parsed;
+        }
+      } catch {
+        return;
+      }
+      if (!payload) return;
+      e.preventDefault();
+      const rawPos = screenToFlowPosition({ x: e.clientX, y: e.clientY });
+      const snapped = {
+        x: Math.round(rawPos.x / 16) * 16,
+        y: Math.round(rawPos.y / 16) * 16
+      };
+      if (payload.kind === 'group') {
+        const grp = addGroupNode(snapped);
+        handleNodeCreated(grp.id);
+        showToast(`已放置分组框 ${grp.data.shortId}`);
+      } else if (payload.kind === 'template') {
+        const created = addNodeFromTemplate(payload.id, snapped);
+        handleNodeCreated(created.id);
+        showToast(`已放置节点 ${created.data.shortId}`);
+      } else if (payload.kind === 'custom') {
+        const created = addNodeFromCustomTemplate(payload.id, snapped);
+        if (created) {
+          handleNodeCreated(created.id);
+          showToast(`已放置自定义节点 ${created.data.shortId}`);
+        }
+      }
+    },
+    [addGroupNode, addNodeFromCustomTemplate, addNodeFromTemplate, handleNodeCreated, screenToFlowPosition, showToast]
+  );
+
+  const handleCommitEdgeQuickEdit = useCallback(() => {
+    if (!edgeQuickEdit) return;
+    pushHistory();
+    updateEdge(edgeQuickEdit.edgeId, { label: edgeQuickEdit.draftLabel.trim() });
+    setEdgeQuickEdit(null);
+  }, [edgeQuickEdit, pushHistory, updateEdge]);
+
   useEffect(() => {
     setFocusedBlockId(null);
   }, [selectedNodeId, project.activeCanvasId]);
@@ -1284,6 +1412,7 @@ const CanvasWorkspace: React.FC = () => {
           onOpenSearch={() => setSearchOpen(true)}
           onAutoLayout={handleAutoLayout}
           onOpenSnapshots={handleOpenSnapshots}
+          onRequestResetTemplate={handleRequestResetTemplate}
           onOpenSettings={() => {
             setSettingsInitialTab('general');
             setSettingsOpen(true);
@@ -1301,7 +1430,11 @@ const CanvasWorkspace: React.FC = () => {
           ) : (
             <>
               {prefs.sidebarLeftOpen ? (
-                <SidebarTree onCollapse={handleToggleLeftSidebar} />
+                <SidebarTree
+                  onCollapse={handleToggleLeftSidebar}
+                  onRequestDeleteCanvas={handleRequestDeleteCanvas}
+                  onNodeCreated={handleNodeCreated}
+                />
               ) : (
                 <button
                   type="button"
@@ -1313,7 +1446,12 @@ const CanvasWorkspace: React.FC = () => {
                 </button>
               )}
 
-              <main ref={canvasRef} className="flex-1 relative min-w-0">
+              <main
+                ref={canvasRef}
+                onDragOver={handleCanvasDragOver}
+                onDrop={handleCanvasDrop}
+                className="flex-1 relative min-w-0"
+              >
                 <ReviewToolbar
                   perspective={perspective}
                   onChangePerspective={setPerspective}
@@ -1345,11 +1483,25 @@ const CanvasWorkspace: React.FC = () => {
                   onEdgeClick={(_e, edge) => {
                     setQuickAddMenu(null);
                     setContextMenu(null);
+                    setEdgeQuickEdit(null);
                     setSelectedEdgeId(edge.id);
+                  }}
+                  onEdgeDoubleClick={(e, edge) => {
+                    e.stopPropagation();
+                    setQuickAddMenu(null);
+                    setContextMenu(null);
+                    setSelectedEdgeId(edge.id);
+                    setEdgeQuickEdit({
+                      edgeId: edge.id,
+                      screenX: Math.min(e.clientX, Math.max(16, window.innerWidth - 290)),
+                      screenY: Math.min(e.clientY, Math.max(64, window.innerHeight - 170)),
+                      draftLabel: String(edge.label ?? '')
+                    });
                   }}
                   onPaneClick={() => {
                     setQuickAddMenu(null);
                     setContextMenu(null);
+                    setEdgeQuickEdit(null);
                     setSelectedNodeId(null);
                     setSelectedEdgeId(null);
                   }}
@@ -1461,6 +1613,70 @@ const CanvasWorkspace: React.FC = () => {
                     onJumpCrossCanvas={jumpToCanvasNode}
                     onExit={() => setWalkthroughHistory([])}
                   />
+                )}
+
+                {edgeQuickEdit && (
+                  <div
+                    style={{ left: edgeQuickEdit.screenX, top: edgeQuickEdit.screenY }}
+                    className="fixed z-40 w-68 rounded-xl bg-white/95 dark:bg-[#161b22]/95 backdrop-blur border border-indigo-500/50 shadow-2xl p-2.5 space-y-2 text-xs"
+                    onClick={e => e.stopPropagation()}
+                  >
+                    <div className="flex items-center justify-between text-[11px] font-semibold text-slate-500 dark:text-slate-300">
+                      <span>编辑连线标签与样式</span>
+                      <button
+                        type="button"
+                        onClick={() => setEdgeQuickEdit(null)}
+                        className="text-slate-400 hover:text-slate-200"
+                        aria-label="关闭连线速编框"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                    <div className="flex gap-1.5">
+                      <input
+                        autoFocus
+                        type="text"
+                        value={edgeQuickEdit.draftLabel}
+                        onChange={e =>
+                          setEdgeQuickEdit(prev => (prev ? { ...prev, draftLabel: e.target.value } : null))
+                        }
+                        onKeyDown={e => {
+                          if (e.key === 'Enter') {
+                            e.preventDefault();
+                            handleCommitEdgeQuickEdit();
+                          } else if (e.key === 'Escape') {
+                            setEdgeQuickEdit(null);
+                          }
+                        }}
+                        placeholder="输入跳转条件或数据说明..."
+                        className="flex-1 min-w-0 px-2 py-1 rounded-lg text-xs bg-slate-50 dark:bg-[#0d1117] border border-slate-300 dark:border-slate-700 focus:outline-none focus:border-indigo-500"
+                      />
+                      <button
+                        type="button"
+                        onClick={handleCommitEdgeQuickEdit}
+                        className="px-2.5 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold shrink-0"
+                      >
+                        确定
+                      </button>
+                    </div>
+                    <div className="flex items-center gap-1 flex-wrap">
+                      {EDGE_TEMPLATES.map(tpl => (
+                        <button
+                          key={tpl.id}
+                          type="button"
+                          onClick={() => {
+                            pushHistory();
+                            updateEdge(edgeQuickEdit.edgeId, { templateId: tpl.id });
+                            setEdgeQuickEdit(prev => (prev ? { ...prev, draftLabel: tpl.label } : null));
+                          }}
+                          className="px-1.5 py-0.5 rounded-md border border-slate-200 dark:border-slate-700 hover:border-indigo-500 text-[10px] flex items-center gap-1"
+                        >
+                          <span className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: tpl.color }} />
+                          <span>{tpl.label}</span>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
                 )}
 
                 {quickAddMenu && (
@@ -1637,6 +1853,8 @@ const CanvasWorkspace: React.FC = () => {
                       onTogglePin={handleTogglePin}
                       onRequestDeleteNode={handleRequestDeleteNode}
                       focusedBlockId={focusedBlockId}
+                      focusTitleNodeId={focusTitleNodeId}
+                      onConsumedTitleFocus={() => setFocusTitleNodeId(null)}
                       isWideDrawer={rightDrawerMode !== 'standard'}
                       isPinned={isSelectedPinned}
                       onNotify={showToast}
@@ -1867,6 +2085,17 @@ const CanvasWorkspace: React.FC = () => {
             summary={exportPreview.summary}
             onSelectFile={fname => setExportPreview({ ...exportPreview, activeFile: fname })}
             onClose={() => setExportPreview(null)}
+          />
+        )}
+
+        {confirmState && (
+          <ConfirmDialog
+            title={confirmState.title}
+            message={confirmState.message}
+            confirmLabel={confirmState.confirmLabel}
+            danger={confirmState.danger}
+            onConfirm={confirmState.onConfirm}
+            onCancel={() => setConfirmState(null)}
           />
         )}
 

@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   BookmarkPlus,
   ChevronDown,
@@ -39,6 +39,8 @@ interface InspectorPanelProps {
   onTogglePin: (canvasId: string, nodeId: string) => void;
   onRequestDeleteNode: (nodeId: string) => void;
   focusedBlockId?: string | null;
+  focusTitleNodeId?: string | null;
+  onConsumedTitleFocus?: () => void;
   isWideDrawer?: boolean;
   isPinned: boolean;
   onNotify: (msg: string) => void;
@@ -53,6 +55,8 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
   onTogglePin,
   onRequestDeleteNode,
   focusedBlockId,
+  focusTitleNodeId,
+  onConsumedTitleFocus,
   isWideDrawer = false,
   isPinned,
   onNotify
@@ -86,6 +90,18 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
   const [tplNameDraft, setTplNameDraft] = useState('');
   const [portalTargetCanvas, setPortalTargetCanvas] = useState('');
   const [metaCollapsed, setMetaCollapsed] = useState(false);
+  const titleInputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    if (!focusTitleNodeId || focusTitleNodeId !== selectedNodeId) return;
+    setMetaCollapsed(false);
+    const t = window.setTimeout(() => {
+      titleInputRef.current?.focus();
+      titleInputRef.current?.select();
+      onConsumedTitleFocus?.();
+    }, 30);
+    return () => window.clearTimeout(t);
+  }, [focusTitleNodeId, onConsumedTitleFocus, selectedNodeId]);
 
   const activeCanvas = project.canvases.find(c => c.id === project.activeCanvasId);
   const selectedNode = activeCanvas?.nodes.find(n => n.id === selectedNodeId) ?? null;
@@ -192,6 +208,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
           <div>
             <label className="block text-[11px] text-slate-400 mb-1">分组名称</label>
             <input
+              ref={titleInputRef}
               type="text"
               value={data.title}
               onChange={e => updateNodeMeta(selectedNode.id, { title: e.target.value })}
@@ -438,6 +455,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
             <div className={isWideDrawer ? 'col-span-6' : ''}>
               <label className="block text-[11px] text-slate-400 mb-1">节点标题</label>
               <input
+                ref={titleInputRef}
                 type="text"
                 value={data.title}
                 onChange={e => updateNodeMeta(selectedNode.id, { title: e.target.value })}

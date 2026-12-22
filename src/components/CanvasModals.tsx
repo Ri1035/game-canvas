@@ -1,8 +1,73 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Check, Copy, History, Upload, X } from 'lucide-react';
+import { AlertTriangle, Check, Copy, History, Upload, X } from 'lucide-react';
 import type { SnapshotMeta } from '../types/schema';
 import type { MarkdownImportPlan } from '../utils/markdownImporter';
 import { estimatePromptTokens } from '../services/projectLinter';
+
+interface ConfirmDialogProps {
+  title: string;
+  message: string;
+  confirmLabel?: string;
+  danger?: boolean;
+  onConfirm: () => void;
+  onCancel: () => void;
+}
+
+export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
+  title,
+  message,
+  confirmLabel = '确认执行',
+  danger = true,
+  onConfirm,
+  onCancel
+}) => (
+  <div
+    className="fixed inset-0 z-[60] bg-black/65 backdrop-blur-sm flex items-center justify-center p-4"
+    onClick={onCancel}
+  >
+    <div
+      role="alertdialog"
+      aria-label={title}
+      className="w-full max-w-md rounded-2xl bg-white dark:bg-[#161b22] border border-slate-300 dark:border-slate-700 shadow-2xl overflow-hidden"
+      onClick={e => e.stopPropagation()}
+    >
+      <div className="px-5 py-4 flex items-start gap-3">
+        <div
+          className={`p-2 rounded-xl shrink-0 ${
+            danger ? 'bg-amber-500/15 text-amber-500 dark:text-amber-400' : 'bg-indigo-500/15 text-indigo-500'
+          }`}
+        >
+          <AlertTriangle className="w-4 h-4" />
+        </div>
+        <div className="min-w-0 space-y-1.5">
+          <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">{title}</h3>
+          <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed whitespace-pre-line">
+            {message}
+          </p>
+        </div>
+      </div>
+      <div className="px-5 py-3 border-t border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0d1117] flex justify-end gap-2">
+        <button
+          type="button"
+          onClick={onCancel}
+          className="px-3.5 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 text-xs hover:bg-slate-200 dark:hover:bg-slate-800"
+        >
+          取消
+        </button>
+        <button
+          type="button"
+          autoFocus
+          onClick={onConfirm}
+          className={`px-4 py-1.5 rounded-lg text-white text-xs font-semibold ${
+            danger ? 'bg-rose-600 hover:bg-rose-500' : 'bg-indigo-600 hover:bg-indigo-500'
+          }`}
+        >
+          {confirmLabel}
+        </button>
+      </div>
+    </div>
+  </div>
+);
 
 interface SnapshotsModalProps {
   isReady: boolean;

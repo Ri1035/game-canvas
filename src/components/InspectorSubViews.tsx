@@ -11,6 +11,7 @@ import {
   FileText,
   Image as ImageIcon,
   Maximize2,
+  Plus,
   Table2,
   Trash2
 } from 'lucide-react';
@@ -20,8 +21,10 @@ import {
   type GameEdge,
   type GameNode,
   type ImagePreviewSize,
-  type ProjectData
+  type ProjectData,
+  type TableBlock
 } from '../types/schema';
+import { useProjectStore } from '../store/useProjectStore';
 import { RichMarkdownEditor } from './RichMarkdownEditor';
 
 const IMAGE_SIZES: { key: ImagePreviewSize; label: string }[] = [
@@ -172,6 +175,182 @@ export const PortalNodeInspector: React.FC<PortalNodeInspectorProps> = ({
         代理节点会实时镜像源节点的标题、状态与全部内容块，也可在当前画布中参与连线。
       </p>
     </aside>
+  );
+};
+
+interface InlineQuickTableProps {
+  nodeId: string;
+  block: TableBlock;
+  isWideDrawer: boolean;
+  onUpdateBlock: (nodeId: string, blockId: string, patch: Partial<ContentBlock>) => void;
+  onOpenTableModal: (nodeId: string, blockId: string) => void;
+}
+
+const InlineQuickTable: React.FC<InlineQuickTableProps> = ({
+  nodeId,
+  block,
+  isWideDrawer,
+  onUpdateBlock,
+  onOpenTableModal
+}) => {
+  const [showAllRows, setShowAllRows] = useState(false);
+  const editedSessionRef = useRef(false);
+  const defaultLimit = isWideDrawer ? 10 : 6;
+  const visibleRows = showAllRows ? block.rows : block.rows.slice(0, defaultLimit);
+  const hiddenCount = Math.max(0, block.rows.length - visibleRows.length);
+
+  const ensureHistoryOnce = () => {
+    if (!editedSessionRef.current) {
+      useProjectStore.getState().pushHistory();
+      editedSessionRef.current = true;
+    }
+  };
+
+  const handleCellChange = (rowIdx: number, colIdx: number, val: string) => {
+    ensureHistoryOnce();
+    const nextRows = block.rows.map((r, ri) => {
+      if (ri !== rowIdx) return r;
+      const copy = [...r];
+      while (copy.length < block.columns.length) copy.push('');
+      copy[colIdx] = val;
+      return copy;
+    });
+    onUpdateBlock(nodeId, block.id, { rows: nextRows });
+  };
+
+  const handleAddRow = () => {
+    useProjectStore.getState().pushHistory();
+    const emptyRow = block.columns.map(() => '');
+    onUpdateBlock(nodeId, block.id, { rows: [...block.rows, emptyRow] });
+    setShowAllRows(true);
+  };
+
+  const handleDeleteRow = (rowIdx: number) => {
+    useProjectStore.getState().pushHistory();
+    const nextRows = block.rows.filter((_, idx) => idx !== rowIdx);
+    onUpdateBlock(nodeId, block.id, { rows: nextRows });
+  };
+
+  return (
+    <div className="space-y-2">
+      <div className="flex items-center gap-1.5">
+        <input
+          type="text"
+          value={block.title}
+          onChange={e => onUpdateBlock(nodeId, block.id, { title: e.target.value })}
+          className="flex-1 min-w-0 px-2 py-1 rounded text-xs bg-white dark:bg-[#161b22] border border-slate-300 dark:border-slate-700 focus:outline-none focus:border-indigo-500"
+        />
+        <button
+          type="button"
+          onClick={() => onOpenTableModal(nodeId, block.id)}
+          className="px-2 py-1 rounded-lg bg-indigo-600/20 hover:bg-indigo-600/30 border border-indigo-500/40 text-indigo-500 dark:text-indigo-300 text-[11px] font-medium flex items-center gap-1 shrink-0"
+          title="打开宽屏电子表格编辑器（支持 TSV 粘贴、列管理、排序筛选与 CSV/JSON 导出）"
+        >
+          <Maximize2 className="w-3 h-3" />
+          <span>宽屏表</span>
+        </button>
+      </div>
+
+      {block.columns.length > 0 && (
+        <div
+          className="rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#161b22] overflow-x-auto max-h-[340px] overflow-y-auto"
+          onBlur={() => {
+            editedSessionRef.current = false;
+          }}
+        >
+          <table className="w-full text-[11px] border-collapse">
+            <thead className="sticky top-0 z-10 bg-slate-100 dark:bg-[#1c222d]">
+              <tr>
+                {block.columns.map((col, cIdx) => (
+                  <th
+                    key={`${col}_${cIdx}`}
+                    className="px-2 py-1 text-left font-semibold text-slate-600 dark:text-slate-300 border-b border-r border-slate-200 dark:border-slate-800 whitespace-nowrap min-w-[78px]"
+                  >
+                    {col}
+                  </th>
+                ))}
+                <th className="w-6 border-b border-slate-200 dark:border-slate-800" />
+              </tr>
+            </thead>
+            <tbody>
+              {visibleRows.length === 0 ? (
+                <tr>
+                  <td colSpan={block.columns.length + 1} className="px-2 py-3 text-center text-slate-400">
+                    暂无数据行，点击下方「添加一行」开始录入
+                  </td>
+                </tr>
+              ) : (
+                visibleRows.map((row, rIdx) => (
+                  <tr
+                    key={rIdx}
+                    className="group border-b border-slate-100 dark:border-slate-800/70 last:border-b-0 hover:bg-indigo-500/[0.04]"
+                  >
+                    {block.columns.map((_, cIdx) => (
+                      <td
+                        key={cIdx}
+                        className="p-0 border-r border-slate-200/70 dark:border-slate-800/70"
+                      >
+                        <input
+                          type="text"
+                          value={row[cIdx] ?? ''}
+                          onChange={e => handleCellChange(rIdx, cIdx, e.target.value)}
+                          className={`w-full px-2 py-1 bg-transparent focus:bg-indigo-500/10 focus:outline-none text-[11px] ${
+                            cIdx === 0 ? 'font-mono font-medium text-indigo-600 dark:text-indigo-300' : 'text-slate-700 dark:text-slate-200'
+                          }`}
+                        />
+                      </td>
+                    ))}
+                    <td className="px-1 text-center">
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteRow(rIdx)}
+                        className="opacity-0 group-hover:opacity-100 text-slate-400 hover:text-red-400 p-0.5 transition-opacity"
+                        title="删除此行"
+                      >
+                        <Trash2 className="w-3 h-3" />
+                      </button>
+                    </td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
+        </div>
+      )}
+
+      <div className="flex items-center justify-between gap-2 text-[10px] text-slate-400">
+        <button
+          type="button"
+          onClick={handleAddRow}
+          className="px-2 py-0.5 rounded border border-slate-300 dark:border-slate-700 hover:border-indigo-500/60 hover:text-indigo-400 flex items-center gap-1 transition-colors"
+        >
+          <Plus className="w-3 h-3" /> 添加一行
+        </button>
+        <div className="flex items-center gap-2">
+          <span>
+            {block.rows.length} 行 × {block.columns.length} 列
+          </span>
+          {hiddenCount > 0 && (
+            <button
+              type="button"
+              onClick={() => setShowAllRows(true)}
+              className="text-indigo-500 dark:text-indigo-400 hover:underline"
+            >
+              展开其余 {hiddenCount} 行
+            </button>
+          )}
+          {showAllRows && block.rows.length > defaultLimit && (
+            <button
+              type="button"
+              onClick={() => setShowAllRows(false)}
+              className="text-slate-400 hover:text-slate-200 hover:underline"
+            >
+              收起
+            </button>
+          )}
+        </div>
+      </div>
+    </div>
   );
 };
 
@@ -349,26 +528,13 @@ export const InspectorBlockList: React.FC<InspectorBlockListProps> = ({
         )}
 
         {block.kind === 'table' && (
-          <div className="space-y-2">
-            <input
-              type="text"
-              value={block.title}
-              onChange={e => onUpdateBlock(nodeId, block.id, { title: e.target.value })}
-              className="w-full px-2 py-1 rounded text-xs bg-white dark:bg-[#161b22] border border-slate-300 dark:border-slate-700"
-            />
-            <div className="text-[10px] text-slate-400 truncate">
-              {block.rows.length} 行 × {block.columns.length} 列 · {block.columns.slice(0, 3).join(' / ')}
-              {block.columns.length > 3 ? '…' : ''}
-            </div>
-            <button
-              type="button"
-              onClick={() => onOpenTableModal(nodeId, block.id)}
-              className="w-full py-1.5 rounded-lg bg-indigo-600/20 hover:bg-indigo-600/30 border border-indigo-500/40 text-indigo-500 dark:text-indigo-300 text-xs font-medium flex items-center justify-center gap-1.5"
-            >
-              <Maximize2 className="w-3.5 h-3.5" />
-              打开宽屏表格编辑器（{block.rows.length} 行）
-            </button>
-          </div>
+          <InlineQuickTable
+            nodeId={nodeId}
+            block={block}
+            isWideDrawer={isWideDrawer}
+            onUpdateBlock={onUpdateBlock}
+            onOpenTableModal={onOpenTableModal}
+          />
         )}
 
         {block.kind === 'image' && (
