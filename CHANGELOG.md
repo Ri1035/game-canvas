@@ -20,6 +20,9 @@
 ### 变更
 - 升级应用与项目数据版本至 `v1.5`（`Cargo.toml` / `package.json` 机器清单因工具链 SemVer 限制记为 `1.5.0`）。
 
+### 文档
+- 美化 [README.md](README.md)：新增居中品牌图标、版本与技术栈徽章、Mermaid 架构图、功能/快捷键/路线图表格，并补充 `docs/assets/preview-canvas.png` 与 `docs/assets/preview-table.png` 实拍预览图。
+
 ## v1.4 (2026-12-22)
 
 ### 修复（全面项目审查）

@@ -1,117 +1,189 @@
+<div align="center">
+
+<img src="./public/app-icon.svg" alt="节点地图-KOKA 图标" width="96" height="96" />
+
 # 节点地图-KOKA
 
-面向独立游戏策划与编码协作的可视化节点设定桌面软件，采用 **Tauri v2（Rust）+ React 18 + TypeScript + `@xyflow/react` v12** 构建。
+**面向独立游戏策划与编码协作的可视化节点设定桌面软件**
 
-所有策划数据以透明本地文件夹存储，天然兼容 Git 版本管理与外部工具读写。
+透明本地文件夹存储 · Markdown 双向同步 · 内置 SSE 流式智能助手 · 天然兼容 Git
 
-## 版本与仓库
+<p>
+  <a href="https://github.com/Ri1035/game-canvas/releases/tag/v1.5"><img src="https://img.shields.io/badge/版本-v1.5-6366f1?style=flat-square" alt="版本 v1.5" /></a>
+  <img src="https://img.shields.io/badge/Tauri-v2-24C8DB?style=flat-square&logo=tauri&logoColor=white" alt="Tauri v2" />
+  <img src="https://img.shields.io/badge/Rust-2021-DEA584?style=flat-square&logo=rust&logoColor=black" alt="Rust" />
+  <img src="https://img.shields.io/badge/React-18-61DAFB?style=flat-square&logo=react&logoColor=black" alt="React 18" />
+  <img src="https://img.shields.io/badge/TypeScript-5-3178C6?style=flat-square&logo=typescript&logoColor=white" alt="TypeScript" />
+  <img src="https://img.shields.io/badge/Vite-6-646CFF?style=flat-square&logo=vite&logoColor=white" alt="Vite 6" />
+  <img src="https://img.shields.io/badge/Platform-Windows-0078D6?style=flat-square&logo=windows&logoColor=white" alt="Windows" />
+</p>
 
-- 当前版本：`v1.5`
-- 版本规则：两段版本号，逢 10 进 1（`v1.0` → `v1.1` → … → `v1.9` → `v2.0`）
-- 变更日志：[CHANGELOG.md](CHANGELOG.md)
-- 开发路线图：[docs/PLAN.md](docs/PLAN.md)
+[快速启动](#快速启动) · [核心功能](#核心功能) · [架构概览](#架构概览) · [快捷键](#快捷键) · [更新日志](CHANGELOG.md) · [路线图](docs/PLAN.md)
+
+</div>
+
+---
+
+## 界面预览
+
+![节点画布与上下游影响链 Trace 视图](./docs/assets/preview-canvas.png)
+
+<p align="center"><sub>主画布工作台（暗黑模式）：10 类节点混排、具名端口、上下游影响链 Trace 高亮与实时结构体检</sub></p>
+
+![全局总表视图](./docs/assets/preview-table.png)
+
+<p align="center"><sub>全局总表视图：跨画布筛选、行内编辑、批量改状态与一键定位</sub></p>
+
+---
 
 ## 核心功能
 
-- **多画布目录树**：左侧管理多张独立画布（新建、双击重命名、删除、切换并自动居中视图）。
-- **10 种预设节点与自由块混排**：支持 `FLOW / UI / MECH / CHAR / DATA / LORE / LVL / QST / VFX / NOTE` 10 类节点与 5 态开发徽章，节点内可自由混排 **Markdown 文本块**、**表格块**、**图片块**。
-- **全局总表视图**：顶部一键切换「画布 / 总表」，支持按画布、类型、状态与关键词筛选，行内直改属性、多选批量改状态，并直达对应节点或表格编辑器。
-- **跨画布代理 / 传送门节点**：可将任意节点发送到其他画布创建实时同步代理，双击代理即可跨画布跳转源节点。
-- **宽屏表格编辑与 `@引用`**：节点内展示前 4 行摘要，双击弹出宽屏编辑器，支持从 **Excel / WPS / 飞书直接 `Ctrl+V` 粘贴**（保留空列）、列类型（文本/数字/标签）、列排序、关键词筛选及单元格 `@引用` 选择器（画布卡片内可点击跳转）。
-- **图片专属规则**：支持剪贴板粘贴与本地上传，桌面端自动归档至 `assets/` 并通过 Tauri asset 协议加载（不将大图 base64 写入 `project.json`）；支持折叠、小/中/大尺寸切换；下方必带描述框（留空时占位显示原文件名），**图片本身与占位名均不随 Markdown 导出**。
-- **高效画布交互**：
-  - 拖线到空白处松手弹出快捷菜单速建节点并自动连线
-  - 空白处 `Ctrl+V` 智能粘贴（图片 / TSV 表格 / 文本）
-  - Dagre 一键自动整理分层布局（支持 `Ctrl+Z` 一步撤回）
-  - 默认左右通用连接点 + 自定义具名输入/输出口 + 关联节点一键平滑飞跃聚焦
-  - `Ctrl+K` 全局搜索节点/正文/表格并跨画布跳转，右下角小地图与语义缩放 LOD
-- **Markdown 双向同步**：一键导出 `INDEX.md`（含 Mermaid 拓扑图）、分画布 `.md`（含 `<!-- node:ID -->` 锚点与上下游关系）和增量变更单 `CHANGES.md`；也支持通过「导入 MD」选择文件或粘贴文本反向同步回画布（保留原有坐标、端口与全部图片块，单步 `Ctrl+Z` 撤销）。
-- **自定义节点模版沉淀**：任意节点可一键「存为模版」，跨项目持久化在左侧「我的自定义模版」栏并支持随时复用或删除。
-- **内置智能助手与画布补丁引擎**：
-  - 支持 **Ollama**、**LM Studio**、**OpenAI 兼容**、**DeepSeek** 预设，桌面端经由 Rust `reqwest` 转发避免 CORS；API Key 独立存于系统应用配置目录，绝不写入 `project.json`。
-  - 标准化画布补丁协议（`create_nodes` / `update_nodes` / `delete_nodes` / `create_edges` / `delete_edges` / `auto_layout`），整批修改支持单步 `Ctrl+Z` 完全撤销。
-  - 内置扩写选中节点、灵感批量建图、离线静态逻辑体检（点击跳转定位）、体检并修补、跨表数值验算，以及离线导出 `exports/TASK_PROMPT.md` 施工包；支持 **SSE 流式输出**与中途停止（桌面端经由 Tauri v2 `Channel` 转发）。
-- **审阅、推演与实时体检**：
-  - 多视角滤镜（全部 / 流程 / UI / 数值）与上下游影响链 **Trace** 高亮（快捷键 `T`）。
-  - 悬浮钉选参考窗（Pin）与双画布对比分屏。
-  - **流程步进推演模式（Walkthrough）**，沿连线分支模拟玩家动线并支持回退。
-  - 底部状态栏实时结构体检（孤岛、死胡同 UI、断链、失效代理、重复短 ID），点击直接定位。
-- **单步撤销、自动保存与双主题**：`Ctrl+Z` / `Ctrl+Y` 撤销重做，改动后 1.5s 节流自动保存（底部状态栏可一键开关并显示保存时间），默认暗黑工作台与一键浅色切换。
+| 模块 | 亮点能力 |
+| --- | --- |
+| **多画布与自由块** | 左侧目录树管理多张独立画布（新建 / 双击重命名 / 删除 / 自动居中）；内置 `FLOW / UI / MECH / CHAR / DATA / LORE / LVL / QST / VFX / NOTE` 10 类节点与 5 态开发徽章，单节点内自由混排 **Markdown 文本**、**表格**、**图片** |
+| **高效连线与排版** | 默认左右通用口 + 自定义具名输入/输出口；拖线到空白处松手速建节点并连线；空白处 `Ctrl+V` 智能粘贴（图片 / TSV 表格 / 文本）；Dagre 一键分层自动布局（单步 `Ctrl+Z` 撤回） |
+| **宽屏表格与 `@引用`** | 卡片预览前 4 行，双击开启宽屏编辑器；支持 **Excel / WPS / 飞书 `Ctrl+V` 粘贴**（保留空列）、列类型（文本 / 数字 / 标签）、排序、筛选与 `@ID` / `@ID:ROW` 选择器，卡片内点击徽章即可跨画布跳转 |
+| **全局总表与代理节点** | 顶部一键切换「画布 / 总表」，多条件筛选、行内直改属性、多选批量改状态；可将任意节点「发送到其他画布」创建实时同步代理（虚线镜像，双击回源，导出为 `PortalTo` 指针） |
+| **图片本地归档规则** | 支持剪贴板粘贴与本地上传，桌面端自动落盘至 `assets/` 并经 Tauri asset 协议加载（不向 `project.json` 塞入 base64）；支持折叠与小/中/大尺寸切换；**图片本身及占位名均不随 Markdown 导出** |
+| **Markdown 双向同步** | 一键导出 `INDEX.md`（含 Mermaid 拓扑图）、分画布 `.md`（含 `<!-- node:ID -->` 锚点）与增量变更单 `CHANGES.md`；也支持「导入 MD」反向同步回画布，严格保留坐标、端口与图片块 |
+| **审阅与流程推演** | 多视角滤镜（全部 / 流程 / UI / 数值）、上下游影响链 **Trace**（快捷键 `T`）、悬浮钉选参考窗（Pin）、双画布对照分屏、**流程步进推演（Walkthrough）**，以及底部状态栏实时结构体检 |
+| **内置流式智能助手** | 预设 **Ollama**、**LM Studio**、**OpenAI 兼容**、**DeepSeek**，桌面端经 Rust `reqwest` + Tauri v2 `Channel` 转发（支持 **SSE 流式输出**、UTF-8 跨分片解码与随时停止）；标准化补丁引擎整批修改支持单步 `Ctrl+Z` 撤销，亦可离线运行静态体检与导出 `exports/TASK_PROMPT.md` |
+| **自动保存与模版沉淀** | 改动 1.5 秒节流自动保存（状态栏可随时开关并显示保存时间）；任意节点可「存为模版」，跨项目持久化至「我的自定义模版」栏；默认暗黑工作台并支持浅色切换 |
+
+---
+
+## 架构概览
+
+```mermaid
+flowchart LR
+    UI["React 18 + TypeScript + @xyflow/react"] --> Store["Zustand 状态与单步撤销栈"]
+    Store --> Adapter["fsAdapter.ts 双模式适配层"]
+    Adapter -->|"桌面模式"| Tauri["Tauri v2 Rust 后端 (lib.rs)"]
+    Adapter -->|"浏览器预览"| LocalStorage["localStorage 兜底"]
+    Tauri --> ProjectDir["透明本地项目目录 (project.json / assets / exports / .snapshots)"]
+    Tauri --> AppConfig["独立应用配置 (settings / ai_settings / custom_templates)"]
+    Tauri -->|"reqwest + Channel SSE"| LLM["Ollama / LM Studio / OpenAI 兼容 / DeepSeek"]
+```
+
+- **安全隔离**：API Key 仅保存在系统应用配置目录的 `ai_settings.json` 中，绝不写入 `project.json` 或 Git 仓库。
+- **双模式运行**：无 Rust 环境也能通过 `npm run dev` 在浏览器中完整预览核心画布交互。
+
+---
+
+## 快捷键
+
+| 快捷键 | 功能 |
+| --- | --- |
+| `Ctrl+K` | 全局搜索节点 / 正文 / 表格并跨画布跳转 |
+| `Ctrl+S` | 立即保存项目 |
+| `Ctrl+Z` / `Ctrl+Y` | 撤销 / 重做（批量补丁、自动布局、导入均为单步原子撤销） |
+| `T` | 对选中节点开启 / 清除上下游影响链 **Trace** 高亮 |
+| `Esc` | 清除弹窗 / 取消画布重命名 / 退出当前临时态 |
+| `Ctrl+V`（画布空白处） | 智能粘贴（图片 → 图片节点，TSV → 表格节点，文本 → Markdown 节点） |
+
+---
 
 ## 本地项目目录结构
 
 ```text
 <你的游戏项目目录>/
-├── project.json     # 画布、节点、连线与表格数据
+├── project.json     # 画布、节点、连线与表格结构数据（不含大图 base64 与 API Key）
 ├── assets/          # 粘贴或上传的本地参考图片
-├── exports/         # 导出的 Markdown 规格包与增量变更单
+├── exports/         # 导出的 INDEX.md、分画布 .md、CHANGES.md 与 TASK_PROMPT.md
 └── .snapshots/      # 项目历史快照
 ```
+
+---
 
 ## 快速启动
 
 ### 环境要求
 
 - Node.js `18+`（npm）
-- 仅运行浏览器预览无需 Rust；运行桌面端需安装 Rust（`stable-x86_64-pc-windows-msvc`）、VS C++ Build Tools 与系统 WebView2。
+- 浏览器预览模式无需 Rust
+- 桌面端开发与打包需安装：Rust（`stable-x86_64-pc-windows-msvc`，确保 `%USERPROFILE%\.cargo\bin` 在 `PATH` 中）、VS C++ Build Tools（含 Windows SDK）及 WebView2 Runtime
 
 ### 常用命令
 
 ```powershell
-# 安装前端依赖
+# 1. 克隆并安装依赖
+git clone https://github.com/Ri1035/game-canvas.git
+cd game-canvas
 npm install
 
-# 方式 A：启动 Tauri v2 桌面端开发模式（支持本地目录读写、assets 归档与记住上次目录）
+# 2. 启动 Tauri v2 桌面端开发模式（完整本地目录读写、assets 归档与 Rust SSE 代理）
 npm run tauri:dev
 
-# 方式 B：浏览器快速预览（使用 localStorage 兜底）
+# 3. 或仅启动浏览器预览模式（localStorage 兜底）
 npm run dev
 
-# 前端类型检查与构建
+# 4. 构建与测试检查
 npm run build
-
-# Rust 后端测试
 cargo test --manifest-path src-tauri/Cargo.toml
 
-# 打包桌面端安装包
+# 5. 打包桌面端安装包（可选）
 npm run tauri:build
 ```
+
+<details>
+<summary><b>换设备接手清单（点击展开）</b></summary>
+
+- **仓库基线**：`https://github.com/Ri1035/game-canvas.git`（分支 `main`，最新代码标签 `v1.5`）。
+- **不会随 Git 同步、需单独迁移或重配的本地数据**：
+  - 桌面端配置目录 `%APPDATA%\com.ri1035.koka.nodemap\`（`app_config_dir()`）：`settings.json`（上次项目目录）、`ai_settings.json`（模型地址与 API Key）、`custom_templates.json`（跨项目自定义节点模版）。
+  - 你的游戏设定项目目录：`project.json`、`assets/`、`exports/`、`.snapshots/`。
+  - 浏览器预览模式的数据保存在当前站点 `localStorage` 中。
+- **新设备重新生成的目录**：`node_modules/`、`dist/`、`src-tauri/target/`、`src-tauri/gen/schemas/`。
+
+</details>
+
+---
 
 ## 代码结构
 
 ```text
-├── src-tauri/                       # Tauri v2 Rust 后端（目录记忆、原子读写、安全路径校验、asset 协议、快照）
+├── src-tauri/                         # Tauri v2 Rust 后端（原子读写、安全路径校验、asset 协议、快照、SSE 代理）
 ├── src/
-│   ├── adapters/fsAdapter.ts        # 桌面壳（Tauri v2）/ 浏览器预览双模式适配层
-│   ├── types/schema.ts              # 节点、块、端口、连线与项目数据结构
-│   ├── templates/starterTemplates.ts# 项目初始模版与节点快捷模版
-│   ├── utils/markdownExporter.ts    # Markdown + Mermaid + CHANGES 导出器
-│   ├── utils/markdownImporter.ts    # Markdown 反向解析与增量同步
-│   ├── utils/autoLayout.ts          # 基于 @dagrejs/dagre 的自动分层排版
-│   ├── utils/graphAnalysis.ts       # 多视角滤镜与上下游 BFS 影响链分析
+│   ├── adapters/fsAdapter.ts          # 桌面壳（Tauri v2）/ 浏览器预览双模式适配层
+│   ├── types/schema.ts                # 节点、内容块、端口、连线与项目数据结构
+│   ├── templates/starterTemplates.ts  # 初始项目骨架与节点快捷模版
+│   ├── store/useProjectStore.ts       # Zustand 状态与单步撤销历史栈
 │   ├── services/
-│   │   ├── aiClient.ts              # OpenAI 兼容 / Ollama / LM Studio 客户端与独立配置
-│   │   ├── canvasAgent.ts           # 画布补丁协议、静态体检与 TASK_PROMPT 导出
-│   │   └── templateStore.ts         # 自定义节点模版构造（剥离图片块）
-│   ├── store/useProjectStore.ts     # Zustand 状态与单步撤销历史栈
-│   └── components/                  # 画布节点、宽屏表格弹窗、检查器、目录树、顶部工具栏
-├── docs/PLAN.md                     # 产品规则与迭代路线图
-└── CHANGELOG.md                     # 版本更新日志
+│   │   ├── aiClient.ts                # OpenAI 兼容 / Ollama / LM Studio 客户端与流式接口
+│   │   ├── canvasAgent.ts             # 画布补丁协议、静态体检与 TASK_PROMPT 导出
+│   │   └── templateStore.ts           # 自定义节点模版构造（自动剥离图片块）
+│   ├── utils/
+│   │   ├── markdownExporter.ts        # Markdown + Mermaid + CHANGES 导出器
+│   │   ├── markdownImporter.ts        # Markdown 反向解析与增量同步
+│   │   ├── autoLayout.ts              # 基于 @dagrejs/dagre 的自动分层排版
+│   │   └── graphAnalysis.ts           # 多视角滤镜与上下游 BFS 影响链分析
+│   └── components/                    # 画布节点、宽屏表格、检查器、流式助手、总表视图、审阅与弹窗
+├── docs/
+│   ├── PLAN.md                        # 产品规则、架构选型与迭代路线图
+│   └── assets/                        # README 预览截图
+└── CHANGELOG.md                       # 版本更新日志
 ```
 
-## 换设备接手清单
+---
 
-- **仓库与分支**：`https://github.com/Ri1035/game-canvas.git`（分支 `main`，最新代码标签 `v1.5`）。
-- **新设备准备**：
-  1. 安装 Node.js `18+`；如需桌面端，再安装 Rust（`stable-x86_64-pc-windows-msvc`，确保 `%USERPROFILE%\.cargo\bin` 在 `PATH` 中）、VS C++ Build Tools（含 Windows SDK）及 WebView2 Runtime。
-  2. 执行 `git clone https://github.com/Ri1035/game-canvas.git`、`cd game-canvas`、`npm install`。
-  3. 冒烟检查：`npm run build` 与 `cargo test --manifest-path src-tauri/Cargo.toml`，确认通过后再运行 `npm run tauri:dev`（或仅前端预览 `npm run dev`）。
-- **不会随 Git 同步、需单独迁移或重新配置的本地数据**：
-  - 桌面端配置目录 `%APPDATA%\com.ri1035.koka.nodemap\`（由 `app_config_dir()` 管理）：`settings.json`（上次项目目录）、`ai_settings.json`（模型地址与 API Key）、`custom_templates.json`（跨项目自定义节点模版）。
-  - 你的游戏设定项目目录：`project.json`、`assets/`、`exports/`、`.snapshots/`。
-  - 浏览器预览模式（`npm run dev` / `npm run preview`）下的草稿与配置保存在当前浏览器站点的 `localStorage` 中。
-  - 构建与依赖产物（`node_modules/`、`dist/`、`src-tauri/target/`、`src-tauri/gen/schemas/`）在新设备按需重新生成即可。
+## 版本与路线图
+
+版本号严格采用两段格式（逢 10 进 1）：`v1.0` → `v1.1` → … → `v1.9` → `v2.0`。
+
+| 版本 | 状态 | 摘要 |
+| --- | --- | --- |
+| `v1.0` | 已完成 | Tauri v2（Rust）桌面壳重构、本地透明存储、拖线速建、Dagre 自动布局与基础交互 |
+| `v1.1` | 已完成 | Rust 模型代理、独立配置、画布补丁引擎、离线静态体检与施工包导出 |
+| `v1.2` | 已完成 | Markdown 反向导回同步与跨项目自定义节点模版 |
+| `v1.3` | 已完成 | 更名「节点地图-KOKA」与定制图标、全局总表、列类型、`@引用` 与跨画布代理节点 |
+| `v1.4` | 已完成 | 全面审查修复 10 项隐患；多视角滤镜、Trace、Pin、分屏、流程推演与实时体检 |
+| `v1.5` | 已完成 | SSE 流式对话输出、节流自动保存、Vite 6 分包优化与窄屏推演浮层修复 |
+| `v1.6+` | 规划中 | 智能补丁避让落点、桌面端真机交互验收、跨画布直连线、安装包打包 |
+
+详细记录见 [CHANGELOG.md](CHANGELOG.md) 与 [docs/PLAN.md](docs/PLAN.md)。
+
+---
 
 ## 许可
 
-本项目源码公开托管于 GitHub。
+本项目源码公开托管于 GitHub（[Ri1035/game-canvas](https://github.com/Ri1035/game-canvas)）。
