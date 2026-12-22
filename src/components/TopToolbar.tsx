@@ -9,6 +9,7 @@ import {
   Redo2,
   Save,
   Search,
+  Settings,
   SlidersHorizontal,
   Sun,
   Table2,
@@ -31,6 +32,7 @@ interface TopToolbarProps {
   onOpenSearch: () => void;
   onAutoLayout: () => void;
   onOpenSnapshots: () => void;
+  onOpenSettings: () => void;
 }
 
 export const TopToolbar: React.FC<TopToolbarProps> = ({
@@ -44,7 +46,8 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
   onExportMarkdown,
   onOpenSearch,
   onAutoLayout,
-  onOpenSnapshots
+  onOpenSnapshots,
+  onOpenSettings
 }) => {
   const {
     project,
@@ -229,6 +232,15 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
         >
           <FileDown className="w-3.5 h-3.5 shrink-0" />
           <span>导出 MD</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={onOpenSettings}
+          className="p-1.5 rounded-lg border border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 shrink-0"
+          title="全局设置（通用 / 红线保护 / Agent 协作 / 崩溃备份 / 快捷键）"
+        >
+          <Settings className="w-3.5 h-3.5 text-slate-600 dark:text-slate-300" />
         </button>
 
         <button

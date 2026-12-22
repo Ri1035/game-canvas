@@ -14,6 +14,9 @@ pub const PROJECT_FILE: &str = "project.json";
 pub const ASSETS_DIR: &str = "assets";
 pub const EXPORTS_DIR: &str = "exports";
 pub const SNAPSHOTS_DIR: &str = ".snapshots";
+pub const AGENT_BRIDGE_DIR: &str = ".agent_bridge";
+pub const AGENT_BRIDGE_INBOX: &str = "inbox";
+pub const AGENT_BRIDGE_PROCESSED: &str = "processed";
 
 #[derive(Debug, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -49,6 +52,13 @@ pub struct SnapshotEntry {
     pub label: String,
     pub created_at_ms: u128,
     pub size_bytes: u64,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AgentBridgeCommand {
+    pub file_name: String,
+    pub content: String,
 }
 
 pub fn unix_ms_now() -> u128 {
@@ -384,6 +394,86 @@ pub fn list_snapshots_in_dir(dir_path: &Path) -> Result<Vec<SnapshotEntry>, Stri
     Ok(entries)
 }
 
+pub fn init_agent_bridge_dir(
+    dir_path: &Path,
+    state_json: &str,
+    protocol_md: &str,
+) -> Result<String, String> {
+    let bridge = dir_path.join(AGENT_BRIDGE_DIR);
+    let inbox = bridge.join(AGENT_BRIDGE_INBOX);
+    let processed = bridge.join(AGENT_BRIDGE_PROCESSED);
+    fs::create_dir_all(&inbox).map_err(|e| format!("创建 Agent 信箱目录失败: {e}"))?;
+    fs::create_dir_all(&processed).map_err(|e| format!("创建 Agent 已处理目录失败: {e}"))?;
+    atomic_write_text(&bridge.join("state.json"), state_json)?;
+    atomic_write_text(&bridge.join("PROTOCOL.md"), protocol_md)?;
+    Ok(bridge.to_string_lossy().to_string())
+}
+
+pub fn write_agent_bridge_state_file(dir_path: &Path, state_json: &str) -> Result<(), String> {
+    let bridge = dir_path.join(AGENT_BRIDGE_DIR);
+    fs::create_dir_all(&bridge).map_err(|e| format!("创建 Agent 桥接目录失败: {e}"))?;
+    atomic_write_text(&bridge.join("state.json"), state_json)
+}
+
+pub fn poll_agent_bridge_inbox_dir(dir_path: &Path) -> Result<Vec<AgentBridgeCommand>, String> {
+    let inbox = dir_path.join(AGENT_BRIDGE_DIR).join(AGENT_BRIDGE_INBOX);
+    if !inbox.exists() {
+        return Ok(Vec::new());
+    }
+    let mut file_names: Vec<String> = Vec::new();
+    for item in fs::read_dir(&inbox).map_err(|e| format!("读取 Agent 信箱失败: {e}"))? {
+        let item = item.map_err(|e| format!("读取信箱项失败: {e}"))?;
+        let path = item.path();
+        if !path.is_file() {
+            continue;
+        }
+        if path.extension().and_then(|s| s.to_str()).map(|s| s.eq_ignore_ascii_case("json")) != Some(true) {
+            continue;
+        }
+        let name = item.file_name().to_string_lossy().to_string();
+        if name.starts_with('.') {
+            continue;
+        }
+        file_names.push(name);
+    }
+    file_names.sort();
+    file_names.truncate(10);
+
+    let mut commands = Vec::with_capacity(file_names.len());
+    for file_name in file_names {
+        let target = resolve_safe_relative(&inbox, &file_name)?;
+        if let Ok(content) = fs::read_to_string(&target) {
+            commands.push(AgentBridgeCommand { file_name, content });
+        }
+    }
+    Ok(commands)
+}
+
+pub fn complete_agent_bridge_cmd(
+    dir_path: &Path,
+    file_name: &str,
+    result_json: &str,
+) -> Result<(), String> {
+    let bridge = dir_path.join(AGENT_BRIDGE_DIR);
+    let inbox = bridge.join(AGENT_BRIDGE_INBOX);
+    let processed = bridge.join(AGENT_BRIDGE_PROCESSED);
+    fs::create_dir_all(&processed).map_err(|e| format!("创建 Agent 已处理目录失败: {e}"))?;
+
+    let src = resolve_safe_relative(&inbox, file_name)?;
+    let safe_name = sanitize_filename(file_name);
+    let archived_name = format!("{}__{}", unix_ms_now(), safe_name);
+    let dst = processed.join(&archived_name);
+    if src.exists() {
+        let _ = fs::rename(&src, &dst).or_else(|_| {
+            fs::copy(&src, &dst)?;
+            fs::remove_file(&src)
+        });
+    }
+    let result_path = processed.join(format!("{archived_name}.result.json"));
+    atomic_write_text(&result_path, result_json)?;
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -460,6 +550,40 @@ mod tests {
         let list = list_snapshots_in_dir(&base).unwrap();
         assert_eq!(list.len(), 1);
         assert_eq!(list[0].file_name, snap.file_name);
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn agent_bridge_mailbox_roundtrip() {
+        let base = temp_test_dir("bridge");
+        let bridge_path = init_agent_bridge_dir(&base, "{\"v\":1}", "# Protocol").unwrap();
+        assert!(Path::new(&bridge_path).join("state.json").exists());
+        assert!(Path::new(&bridge_path).join("PROTOCOL.md").exists());
+
+        write_agent_bridge_state_file(&base, "{\"v\":2}").unwrap();
+        assert_eq!(
+            fs::read_to_string(base.join(AGENT_BRIDGE_DIR).join("state.json")).unwrap(),
+            "{\"v\":2}"
+        );
+
+        let cmd_file = base
+            .join(AGENT_BRIDGE_DIR)
+            .join(AGENT_BRIDGE_INBOX)
+            .join("001_patch.json");
+        fs::write(&cmd_file, "{\"patch\":{\"auto_layout\":\"LR\"}}").unwrap();
+        let polled = poll_agent_bridge_inbox_dir(&base).unwrap();
+        assert_eq!(polled.len(), 1);
+        assert_eq!(polled[0].file_name, "001_patch.json");
+
+        assert!(complete_agent_bridge_cmd(&base, "../evil.json", "{}").is_err());
+        complete_agent_bridge_cmd(&base, "001_patch.json", "{\"ok\":true}").unwrap();
+        assert!(!cmd_file.exists());
+        assert!(poll_agent_bridge_inbox_dir(&base).unwrap().is_empty());
+
+        let processed_entries: Vec<_> = fs::read_dir(base.join(AGENT_BRIDGE_DIR).join(AGENT_BRIDGE_PROCESSED))
+            .unwrap()
+            .collect();
+        assert_eq!(processed_entries.len(), 2);
         let _ = fs::remove_dir_all(&base);
     }
 }

@@ -10,12 +10,14 @@ import {
   type OnConnectStartParams
 } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
-import { SlidersHorizontal, Wand2, X } from 'lucide-react';
+import { PanelLeftOpen, PanelRightClose, PanelRightOpen, SlidersHorizontal, Wand2, X } from 'lucide-react';
 import { CanvasNode, CanvasNodeContext } from './components/CanvasNode';
 import { SidebarTree } from './components/SidebarTree';
 import { InspectorPanel } from './components/InspectorPanel';
 import { AssistantPanel } from './components/AssistantPanel';
 import { AiSettingsModal } from './components/AiSettingsModal';
+import { SettingsModal } from './components/SettingsModal';
+import { ContextMenu, type ContextMenuTarget } from './components/ContextMenu';
 import { TopToolbar } from './components/TopToolbar';
 import { GlobalTableView } from './components/GlobalTableView';
 import { TableModal } from './components/TableModal';
@@ -40,9 +42,12 @@ import {
   buildMarkdownImportPlan,
   type MarkdownImportPlan
 } from './utils/markdownImporter';
-import { computeTraceSets, matchesPerspective, type PerspectiveFilter } from './utils/graphAnalysis';
+import { computeTraceSets, findReferencingPortals, matchesPerspective, type PerspectiveFilter } from './utils/graphAnalysis';
 import { buildTaskPromptMarkdown, lintProject, type LintIssue } from './services/canvasAgent';
-import { useAutoSave } from './hooks/useAutoSave';
+import { AGENT_BRIDGE_PROTOCOL_MD } from './services/agentBridge';
+import { loadRecoveryDraft, useAutoSave } from './hooks/useAutoSave';
+import { useAppSettings } from './hooks/useAppSettings';
+import { useAgentBridge } from './hooks/useAgentBridge';
 import { useCanvasPaste } from './hooks/useCanvasPaste';
 import { useCanvasShortcuts } from './hooks/useCanvasShortcuts';
 import {
@@ -83,8 +88,14 @@ const CanvasWorkspace: React.FC = () => {
     setProjectDir,
     loadProjectData,
     markSaved,
+    addCanvas,
+    addNodeFromTemplate,
     addNodeAndConnect,
     addNodeWithBlock,
+    updateNodeMeta,
+    updateEdge,
+    deleteNode,
+    deleteEdge,
     applyAutoLayout,
     updateBlock,
     saveExportSnapshot,
@@ -113,6 +124,8 @@ const CanvasWorkspace: React.FC = () => {
   const [rightPanelTab, setRightPanelTab] = useState<'inspector' | 'assistant'>('inspector');
   const [aiSettings, setAiSettings] = useState<AiSettings>(DEFAULT_AI_SETTINGS);
   const [aiSettingsOpen, setAiSettingsOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [contextMenu, setContextMenu] = useState<ContextMenuTarget | null>(null);
   const [importModalOpen, setImportModalOpen] = useState(false);
   const [importPasteText, setImportPasteText] = useState('');
   const [importPlan, setImportPlan] = useState<MarkdownImportPlan | null>(null);
@@ -141,6 +154,8 @@ const CanvasWorkspace: React.FC = () => {
     }, 3000);
   }, []);
 
+  const { prefs, updatePrefs } = useAppSettings();
+
   const {
     autoSaveEnabled,
     lastSavedAt,
@@ -152,6 +167,13 @@ const CanvasWorkspace: React.FC = () => {
     projectDir,
     projectUpdatedAt: project.updatedAt,
     markSaved,
+    showToast
+  });
+
+  const { bridgeActive, lastAgentSyncAt } = useAgentBridge({
+    enabled: prefs.agentBridgeEnabled,
+    projectDir,
+    projectUpdatedAt: project.updatedAt,
     showToast
   });
 
@@ -211,16 +233,23 @@ const CanvasWorkspace: React.FC = () => {
     (async () => {
       if (fsAdapter.isDesktop()) {
         const lastDir = await fsAdapter.getLastProjectDir();
-        if (!lastDir || cancelled) return;
-        setProjectDir(lastDir);
-        try {
-          const saved = await fsAdapter.loadProject(lastDir);
-          if (saved && saved.canvases?.length && !cancelled) {
-            loadProjectData(saved, lastDir);
-            showToast(`已恢复上次项目：${lastDir}`);
+        if (lastDir && !cancelled) {
+          setProjectDir(lastDir);
+          try {
+            const saved = await fsAdapter.loadProject(lastDir);
+            if (saved && saved.canvases?.length && !cancelled) {
+              loadProjectData(saved, lastDir);
+              showToast(`已恢复上次项目：${lastDir}`);
+            }
+          } catch (err) {
+            if (!cancelled) showToast(`读取上次项目失败：${String(err)}`);
           }
-        } catch (err) {
-          if (!cancelled) showToast(`读取上次项目失败：${String(err)}`);
+        } else if (!cancelled) {
+          const draft = loadRecoveryDraft();
+          if (draft) {
+            loadProjectData(draft, null);
+            showToast('已恢复上次未绑定目录的自动草稿');
+          }
         }
       } else {
         const saved = await fsAdapter.loadProject(null);
@@ -599,6 +628,68 @@ const CanvasWorkspace: React.FC = () => {
     [screenToFlowPosition]
   );
 
+  const handleRequestDeleteNode = useCallback(
+    (nodeId: string) => {
+      const state = useProjectStore.getState();
+      const canvas = state.project.canvases.find(c => c.id === state.project.activeCanvasId);
+      const node = canvas?.nodes.find(n => n.id === nodeId);
+      if (!node) return;
+      if (node.data.locked && !node.data.portalTarget) {
+        if (prefs.strictRedlineDelete) {
+          showToast(`红线节点 ${node.data.shortId} 已锁定：请先点锁解锁，或在设置中关闭「红线强锁定」`);
+          return;
+        }
+        const ok = window.confirm(`确认删除已锁定的红线节点 [${node.data.shortId}] ${node.data.title}？（可 Ctrl+Z 撤回）`);
+        if (!ok) return;
+      }
+      const portals = !node.data.portalTarget
+        ? findReferencingPortals(state.project, state.project.activeCanvasId, nodeId)
+        : [];
+      deleteNode(nodeId);
+      if (portals.length > 0) {
+        showToast(`已删除 ${node.data.shortId}，注意有 ${portals.length} 个跨画布代理已失效`);
+      } else {
+        showToast(`已删除节点 ${node.data.shortId}（可 Ctrl+Z 撤销）`);
+      }
+    },
+    [deleteNode, prefs.strictRedlineDelete, showToast]
+  );
+
+  const handleDeleteSelected = useCallback(() => {
+    const state = useProjectStore.getState();
+    if (state.selectedNodeId) {
+      handleRequestDeleteNode(state.selectedNodeId);
+    } else if (state.selectedEdgeId) {
+      deleteEdge(state.selectedEdgeId);
+      showToast('已删除选中连线（可 Ctrl+Z 撤销）');
+    }
+  }, [deleteEdge, handleRequestDeleteNode, showToast]);
+
+  const handleReinitBridge = useCallback(async () => {
+    if (!projectDir || !fsAdapter.isDesktop()) {
+      showToast('请先在顶栏「目录」绑定本地项目文件夹');
+      return;
+    }
+    try {
+      const path = await fsAdapter.initAgentBridge(
+        projectDir,
+        useProjectStore.getState().project,
+        AGENT_BRIDGE_PROTOCOL_MD
+      );
+      showToast(`已更新 Agent 信箱协议：${path ?? '.agent_bridge'}`);
+    } catch (err) {
+      showToast(`写入协议失败：${String(err)}`);
+    }
+  }, [projectDir, showToast]);
+
+  const handleToggleLeftSidebar = useCallback(() => {
+    updatePrefs({ sidebarLeftOpen: !prefs.sidebarLeftOpen });
+  }, [prefs.sidebarLeftOpen, updatePrefs]);
+
+  const handleToggleRightSidebar = useCallback(() => {
+    updatePrefs({ sidebarRightOpen: !prefs.sidebarRightOpen });
+  }, [prefs.sidebarRightOpen, updatePrefs]);
+
   const canSmartPaste =
     viewMode === 'canvas' &&
     !tableModalState &&
@@ -606,6 +697,7 @@ const CanvasWorkspace: React.FC = () => {
     !snapshotsOpen &&
     !exportPreview &&
     !aiSettingsOpen &&
+    !settingsOpen &&
     !importModalOpen;
 
   useCanvasPaste({
@@ -619,10 +711,12 @@ const CanvasWorkspace: React.FC = () => {
 
   const handleShortcutEscape = useCallback(() => {
     setQuickAddMenu(null);
+    setContextMenu(null);
     setSearchOpen(false);
     setSnapshotsOpen(false);
     setExportPreview(null);
     setAiSettingsOpen(false);
+    setSettingsOpen(false);
     setImportModalOpen(false);
     setTraceRootId(null);
   }, []);
@@ -637,6 +731,9 @@ const CanvasWorkspace: React.FC = () => {
     onToggleSearch: handleToggleSearch,
     onSave: handleSaveProject,
     onToggleTrace: handleToggleTrace,
+    onDeleteSelected: handleDeleteSelected,
+    onToggleLeftSidebar: handleToggleLeftSidebar,
+    onToggleRightSidebar: handleToggleRightSidebar,
     onUndo: undo,
     onRedo: redo
   });
@@ -730,6 +827,7 @@ const CanvasWorkspace: React.FC = () => {
       focusNode,
       jumpToCanvasNode,
       jumpToShortId,
+      requestDeleteNode: handleRequestDeleteNode,
       perspective,
       traceNodeId: traceResult?.rootId ?? null,
       traceUpstream: traceResult?.upstreamNodes ?? EMPTY_SET,
@@ -739,6 +837,7 @@ const CanvasWorkspace: React.FC = () => {
     [
       focusNode,
       handleOpenTableModal,
+      handleRequestDeleteNode,
       jumpToCanvasNode,
       jumpToShortId,
       perspective,
@@ -762,6 +861,7 @@ const CanvasWorkspace: React.FC = () => {
           onOpenSearch={() => setSearchOpen(true)}
           onAutoLayout={handleAutoLayout}
           onOpenSnapshots={handleOpenSnapshots}
+          onOpenSettings={() => setSettingsOpen(true)}
         />
 
         <div className="flex-1 flex min-h-0 overflow-hidden">
@@ -774,7 +874,18 @@ const CanvasWorkspace: React.FC = () => {
             />
           ) : (
             <>
-              <SidebarTree />
+              {prefs.sidebarLeftOpen ? (
+                <SidebarTree onCollapse={handleToggleLeftSidebar} />
+              ) : (
+                <button
+                  type="button"
+                  onClick={handleToggleLeftSidebar}
+                  title="展开左侧栏 (Ctrl+B)"
+                  className="w-7 shrink-0 border-r border-slate-200 dark:border-slate-800 bg-white dark:bg-[#161b22] hover:bg-indigo-500/10 flex flex-col items-center justify-center text-slate-400 hover:text-indigo-400"
+                >
+                  <PanelLeftOpen className="w-3.5 h-3.5" />
+                </button>
+              )}
 
               <main ref={canvasRef} className="flex-1 relative min-w-0">
                 <ReviewToolbar
@@ -801,17 +912,53 @@ const CanvasWorkspace: React.FC = () => {
                   onConnectEnd={handleConnectEnd}
                   onNodeClick={(_e, node) => {
                     setQuickAddMenu(null);
+                    setContextMenu(null);
                     setSelectedNodeId(node.id);
                   }}
                   onEdgeClick={(_e, edge) => {
                     setQuickAddMenu(null);
+                    setContextMenu(null);
                     setSelectedEdgeId(edge.id);
                   }}
                   onPaneClick={() => {
                     setQuickAddMenu(null);
+                    setContextMenu(null);
                     setSelectedNodeId(null);
                     setSelectedEdgeId(null);
                   }}
+                  onPaneContextMenu={e => {
+                    e.preventDefault();
+                    setQuickAddMenu(null);
+                    setContextMenu({
+                      kind: 'pane',
+                      screenX: e.clientX,
+                      screenY: e.clientY,
+                      flowPos: screenToFlowPosition({ x: e.clientX, y: e.clientY })
+                    });
+                  }}
+                  onNodeContextMenu={(e, node) => {
+                    e.preventDefault();
+                    setQuickAddMenu(null);
+                    setSelectedNodeId(node.id);
+                    setContextMenu({
+                      kind: 'node',
+                      screenX: e.clientX,
+                      screenY: e.clientY,
+                      node
+                    });
+                  }}
+                  onEdgeContextMenu={(e, edge) => {
+                    e.preventDefault();
+                    setQuickAddMenu(null);
+                    setSelectedEdgeId(edge.id);
+                    setContextMenu({
+                      kind: 'edge',
+                      screenX: e.clientX,
+                      screenY: e.clientY,
+                      edge
+                    });
+                  }}
+                  deleteKeyCode={null}
                   fitView
                   fitViewOptions={{ padding: 0.16, maxZoom: 1 }}
                   minZoom={0.18}
@@ -901,54 +1048,74 @@ const CanvasWorkspace: React.FC = () => {
                 />
               )}
 
-              <section className="w-64 xl:w-80 shrink-0 border-l border-slate-200 dark:border-slate-800 bg-white dark:bg-[#161b22] flex flex-col min-h-0 overflow-hidden">
-                <div className="grid grid-cols-2 border-b border-slate-200 dark:border-slate-800 text-xs shrink-0">
-                  <button
-                    type="button"
-                    onClick={() => setRightPanelTab('inspector')}
-                    className={`py-2 flex items-center justify-center gap-1.5 border-b-2 transition-colors ${
-                      rightPanelTab === 'inspector'
-                        ? 'border-indigo-500 text-indigo-500 dark:text-indigo-300 font-semibold'
-                        : 'border-transparent text-slate-400 hover:text-slate-600 dark:hover:text-slate-200'
-                    }`}
-                  >
-                    <SlidersHorizontal className="w-3.5 h-3.5" />
-                    属性检查
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setRightPanelTab('assistant')}
-                    className={`py-2 flex items-center justify-center gap-1.5 border-b-2 transition-colors ${
-                      rightPanelTab === 'assistant'
-                        ? 'border-indigo-500 text-indigo-500 dark:text-indigo-300 font-semibold'
-                        : 'border-transparent text-slate-400 hover:text-slate-600 dark:hover:text-slate-200'
-                    }`}
-                  >
-                    <Wand2 className="w-3.5 h-3.5" />
-                    智能助手
-                  </button>
-                </div>
-                {rightPanelTab === 'inspector' ? (
-                  <InspectorPanel
-                    onOpenTableModal={(nodeId, blockId) =>
-                      setTableModalState({ canvasId: project.activeCanvasId, nodeId, blockId })
-                    }
-                    onFocusNode={focusNode}
-                    onJumpToCanvasNode={jumpToCanvasNode}
-                    onTogglePin={handleTogglePin}
-                    isPinned={isSelectedPinned}
-                    onNotify={showToast}
-                  />
-                ) : (
-                  <AssistantPanel
-                    settings={aiSettings}
-                    onOpenSettings={() => setAiSettingsOpen(true)}
-                    onExportTaskPrompt={handleExportTaskPrompt}
-                    onJumpToIssue={handleJumpToIssue}
-                    onNotify={showToast}
-                  />
-                )}
-              </section>
+              {prefs.sidebarRightOpen ? (
+                <section className="w-64 xl:w-80 shrink-0 border-l border-slate-200 dark:border-slate-800 bg-white dark:bg-[#161b22] flex flex-col min-h-0 overflow-hidden">
+                  <div className="flex items-stretch border-b border-slate-200 dark:border-slate-800 text-xs shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => setRightPanelTab('inspector')}
+                      className={`flex-1 py-2 flex items-center justify-center gap-1.5 border-b-2 transition-colors ${
+                        rightPanelTab === 'inspector'
+                          ? 'border-indigo-500 text-indigo-500 dark:text-indigo-300 font-semibold'
+                          : 'border-transparent text-slate-400 hover:text-slate-600 dark:hover:text-slate-200'
+                      }`}
+                    >
+                      <SlidersHorizontal className="w-3.5 h-3.5" />
+                      属性检查
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setRightPanelTab('assistant')}
+                      className={`flex-1 py-2 flex items-center justify-center gap-1.5 border-b-2 transition-colors ${
+                        rightPanelTab === 'assistant'
+                          ? 'border-indigo-500 text-indigo-500 dark:text-indigo-300 font-semibold'
+                          : 'border-transparent text-slate-400 hover:text-slate-600 dark:hover:text-slate-200'
+                      }`}
+                    >
+                      <Wand2 className="w-3.5 h-3.5" />
+                      智能助手
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleToggleRightSidebar}
+                      title="收起右侧栏 (Ctrl+\)"
+                      className="px-2 border-b-2 border-transparent text-slate-400 hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800"
+                    >
+                      <PanelRightClose className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                  {rightPanelTab === 'inspector' ? (
+                    <InspectorPanel
+                      onOpenTableModal={(nodeId, blockId) =>
+                        setTableModalState({ canvasId: project.activeCanvasId, nodeId, blockId })
+                      }
+                      onFocusNode={focusNode}
+                      onJumpToCanvasNode={jumpToCanvasNode}
+                      onTogglePin={handleTogglePin}
+                      onRequestDeleteNode={handleRequestDeleteNode}
+                      isPinned={isSelectedPinned}
+                      onNotify={showToast}
+                    />
+                  ) : (
+                    <AssistantPanel
+                      settings={aiSettings}
+                      onOpenSettings={() => setAiSettingsOpen(true)}
+                      onExportTaskPrompt={handleExportTaskPrompt}
+                      onJumpToIssue={handleJumpToIssue}
+                      onNotify={showToast}
+                    />
+                  )}
+                </section>
+              ) : (
+                <button
+                  type="button"
+                  onClick={handleToggleRightSidebar}
+                  title="展开右侧栏 (Ctrl+\)"
+                  className="w-7 shrink-0 border-l border-slate-200 dark:border-slate-800 bg-white dark:bg-[#161b22] hover:bg-indigo-500/10 flex flex-col items-center justify-center text-slate-400 hover:text-indigo-400"
+                >
+                  <PanelRightOpen className="w-3.5 h-3.5" />
+                </button>
+              )}
             </>
           )}
         </div>
@@ -958,9 +1125,76 @@ const CanvasWorkspace: React.FC = () => {
           issues={lintIssues}
           autoSaveEnabled={autoSaveEnabled}
           lastSavedAt={lastSavedAt}
+          agentBridgeActive={bridgeActive}
+          lastAgentSyncAt={lastAgentSyncAt}
+          onOpenAgentSettings={() => setSettingsOpen(true)}
           onToggleAutoSave={handleToggleAutoSave}
           onJumpToIssue={handleJumpToIssue}
         />
+
+        {contextMenu && (
+          <ContextMenu
+            target={contextMenu}
+            isPinned={
+              contextMenu.kind === 'node' &&
+              pinnedRefs.some(p => p.canvasId === project.activeCanvasId && p.nodeId === contextMenu.node.id)
+            }
+            onClose={() => setContextMenu(null)}
+            onAddNode={(tplId, pos) => {
+              const snapped = { x: Math.round(pos.x / 16) * 16, y: Math.round(pos.y / 16) * 16 };
+              addNodeFromTemplate(tplId, snapped);
+            }}
+            onAutoLayout={handleAutoLayout}
+            onFitView={() => fitView({ padding: 0.16, duration: 260 })}
+            onAddCanvas={() => addCanvas()}
+            onInspectNode={nodeId => {
+              setSelectedNodeId(nodeId);
+              setRightPanelTab('inspector');
+              if (!prefs.sidebarRightOpen) updatePrefs({ sidebarRightOpen: true });
+            }}
+            onCopyShortId={shortId => {
+              void navigator.clipboard?.writeText(`@${shortId}`);
+              showToast(`已复制引用 @${shortId}`);
+            }}
+            onToggleLock={(nodeId, locked) => {
+              updateNodeMeta(nodeId, { locked });
+              showToast(locked ? '已锁定为红线规格' : '已解除红线锁定');
+            }}
+            onTogglePin={nodeId => handleTogglePin(project.activeCanvasId, nodeId)}
+            onTraceNode={nodeId => {
+              setSelectedNodeId(nodeId);
+              setTraceRootId(nodeId);
+              showToast('已高亮上下游影响链（按 Esc 清除）');
+            }}
+            onDeleteNode={handleRequestDeleteNode}
+            onFocusNode={focusNode}
+            onUpdateEdgeTemplate={(edgeId, templateId) => updateEdge(edgeId, { templateId })}
+            onDeleteEdge={edgeId => {
+              deleteEdge(edgeId);
+              showToast('已删除连线（可 Ctrl+Z 撤销）');
+            }}
+          />
+        )}
+
+        {settingsOpen && (
+          <SettingsModal
+            theme={theme}
+            autoSaveEnabled={autoSaveEnabled}
+            prefs={prefs}
+            projectDir={projectDir}
+            bridgeActive={bridgeActive}
+            lastAgentSyncAt={lastAgentSyncAt}
+            aiSettings={aiSettings}
+            onChangeTheme={t => useProjectStore.getState().setTheme(t)}
+            onToggleAutoSave={handleToggleAutoSave}
+            onUpdatePrefs={updatePrefs}
+            onOpenAiSettings={() => setAiSettingsOpen(true)}
+            onOpenSnapshots={handleOpenSnapshots}
+            onReinitBridge={handleReinitBridge}
+            onNotify={showToast}
+            onClose={() => setSettingsOpen(false)}
+          />
+        )}
 
         {aiSettingsOpen && (
           <AiSettingsModal

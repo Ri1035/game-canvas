@@ -9,7 +9,8 @@ import {
   Image as ImageIcon,
   Lock,
   Maximize2,
-  Table2
+  Table2,
+  Trash2
 } from 'lucide-react';
 import { DEV_STATUS_META, NODE_TYPE_META, type GameEdge, type GameNode, type ImagePreviewSize } from '../types/schema';
 import { useProjectStore } from '../store/useProjectStore';
@@ -23,6 +24,7 @@ export interface CanvasNodeContextValue {
   focusNode: (nodeId: string) => void;
   jumpToCanvasNode: (canvasId: string, nodeId: string) => void;
   jumpToShortId: (shortId: string) => void;
+  requestDeleteNode: (nodeId: string) => void;
   perspective: 'all' | 'flow' | 'ui' | 'data';
   traceNodeId: string | null;
   traceUpstream: Set<string>;
@@ -35,6 +37,7 @@ export const CanvasNodeContext = React.createContext<CanvasNodeContextValue>({
   focusNode: () => {},
   jumpToCanvasNode: () => {},
   jumpToShortId: () => {},
+  requestDeleteNode: () => {},
   perspective: 'all',
   traceNodeId: null,
   traceUpstream: EMPTY_SET,
@@ -70,6 +73,7 @@ export const CanvasNode: React.FC<NodeProps<GameNode>> = ({ id, data, selected }
     focusNode,
     jumpToCanvasNode,
     jumpToShortId,
+    requestDeleteNode,
     perspective,
     traceNodeId,
     traceUpstream,
@@ -288,12 +292,27 @@ export const CanvasNode: React.FC<NodeProps<GameNode>> = ({ id, data, selected }
               </span>
             )}
           </div>
-          <span
-            className="text-[11px] font-medium px-1.5 py-0.5 rounded whitespace-nowrap shrink-0"
-            style={{ backgroundColor: statusMeta.bg, color: statusMeta.color }}
-          >
-            {statusMeta.label}
-          </span>
+          <div className="flex items-center gap-1 shrink-0">
+            <span
+              className="text-[11px] font-medium px-1.5 py-0.5 rounded whitespace-nowrap shrink-0"
+              style={{ backgroundColor: statusMeta.bg, color: statusMeta.color }}
+            >
+              {statusMeta.label}
+            </span>
+            {selected && (
+              <button
+                type="button"
+                onClick={e => {
+                  e.stopPropagation();
+                  requestDeleteNode(id);
+                }}
+                className="p-0.5 rounded hover:bg-red-500/20 text-slate-400 hover:text-red-400 transition-colors"
+                title="删除节点 (Delete)"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+              </button>
+            )}
+          </div>
         </div>
         <div
           className={`font-bold leading-snug ${

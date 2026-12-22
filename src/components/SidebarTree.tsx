@@ -1,10 +1,14 @@
 import React, { useState } from 'react';
-import { Bookmark, FolderTree, Layers, Plus, Trash2 } from 'lucide-react';
+import { Bookmark, FolderTree, Layers, PanelLeftClose, Plus, Trash2 } from 'lucide-react';
 import { NODE_TYPE_META } from '../types/schema';
 import { NODE_TEMPLATES } from '../templates/starterTemplates';
 import { useProjectStore } from '../store/useProjectStore';
 
-export const SidebarTree: React.FC = () => {
+interface SidebarTreeProps {
+  onCollapse?: () => void;
+}
+
+export const SidebarTree: React.FC<SidebarTreeProps> = ({ onCollapse }) => {
   const {
     project,
     setActiveCanvas,
@@ -29,14 +33,26 @@ export const SidebarTree: React.FC = () => {
             <FolderTree className="w-3.5 h-3.5 text-indigo-400" />
             <span>画布目录树</span>
           </div>
-          <button
-            type="button"
-            onClick={() => addCanvas()}
-            title="新建独立画布"
-            className="p-1 rounded hover:bg-slate-200 dark:hover:bg-slate-800 text-slate-400 hover:text-indigo-400"
-          >
-            <Plus className="w-3.5 h-3.5" />
-          </button>
+          <div className="flex items-center gap-0.5">
+            <button
+              type="button"
+              onClick={() => addCanvas()}
+              title="新建独立画布"
+              className="p-1 rounded hover:bg-slate-200 dark:hover:bg-slate-800 text-slate-400 hover:text-indigo-400"
+            >
+              <Plus className="w-3.5 h-3.5" />
+            </button>
+            {onCollapse && (
+              <button
+                type="button"
+                onClick={onCollapse}
+                title="收起左侧栏 (Ctrl+B)"
+                className="p-1 rounded hover:bg-slate-200 dark:hover:bg-slate-800 text-slate-400 hover:text-slate-200"
+              >
+                <PanelLeftClose className="w-3.5 h-3.5" />
+              </button>
+            )}
+          </div>
         </div>
 
         <div className="space-y-1 max-h-56 overflow-y-auto">

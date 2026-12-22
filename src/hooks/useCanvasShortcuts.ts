@@ -6,6 +6,9 @@ interface UseCanvasShortcutsOptions {
   onToggleSearch: () => void;
   onSave: () => void;
   onToggleTrace: () => void;
+  onDeleteSelected: () => void;
+  onToggleLeftSidebar: () => void;
+  onToggleRightSidebar: () => void;
   onUndo: () => void;
   onRedo: () => void;
 }
@@ -16,6 +19,9 @@ export function useCanvasShortcuts({
   onToggleSearch,
   onSave,
   onToggleTrace,
+  onDeleteSelected,
+  onToggleLeftSidebar,
+  onToggleRightSidebar,
   onUndo,
   onRedo
 }: UseCanvasShortcutsOptions) {
@@ -37,6 +43,21 @@ export function useCanvasShortcuts({
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
         e.preventDefault();
         onSave();
+        return;
+      }
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'b') {
+        e.preventDefault();
+        onToggleLeftSidebar();
+        return;
+      }
+      if ((e.ctrlKey || e.metaKey) && e.key === '\\') {
+        e.preventDefault();
+        onToggleRightSidebar();
+        return;
+      }
+      if (!isEditingText && viewMode === 'canvas' && (e.key === 'Delete' || e.key === 'Backspace')) {
+        e.preventDefault();
+        onDeleteSelected();
         return;
       }
       if (!isEditingText && !e.ctrlKey && !e.metaKey && e.key.toLowerCase() === 't' && viewMode === 'canvas') {
@@ -61,5 +82,16 @@ export function useCanvasShortcuts({
 
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [onEscape, onRedo, onSave, onToggleSearch, onToggleTrace, onUndo, viewMode]);
+  }, [
+    onDeleteSelected,
+    onEscape,
+    onRedo,
+    onSave,
+    onToggleLeftSidebar,
+    onToggleRightSidebar,
+    onToggleSearch,
+    onToggleTrace,
+    onUndo,
+    viewMode
+  ]);
 }

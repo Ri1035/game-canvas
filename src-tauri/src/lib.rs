@@ -6,10 +6,12 @@ use ai_proxy::{
     AiRuntimeState, AiSettings,
 };
 use fs_ops::{
-    allow_project_scope, atomic_write_text, config_file_path, list_snapshots_in_dir, load_settings,
-    resolve_safe_relative, save_last_dir, write_asset_to_dir, write_exports_to_dir,
-    write_snapshot_to_dir, ExportResult, ImportedMarkdownFile, SaveAssetResult, SnapshotEntry,
-    AI_SETTINGS_FILE, CUSTOM_TEMPLATES_FILE, PROJECT_FILE, SNAPSHOTS_DIR,
+    allow_project_scope, atomic_write_text, complete_agent_bridge_cmd, config_file_path,
+    init_agent_bridge_dir, list_snapshots_in_dir, load_settings, poll_agent_bridge_inbox_dir,
+    resolve_safe_relative, save_last_dir, write_agent_bridge_state_file, write_asset_to_dir,
+    write_exports_to_dir, write_snapshot_to_dir, AgentBridgeCommand, ExportResult,
+    ImportedMarkdownFile, SaveAssetResult, SnapshotEntry, AI_SETTINGS_FILE, CUSTOM_TEMPLATES_FILE,
+    PROJECT_FILE, SNAPSHOTS_DIR,
 };
 use std::collections::HashMap;
 use std::fs;
@@ -212,6 +214,30 @@ fn save_custom_templates(app: AppHandle, json_string: String) -> Result<(), Stri
     atomic_write_text(&path, &json_string)
 }
 
+#[tauri::command]
+fn init_agent_bridge(dir_path: String, state_json: String, protocol_md: String) -> Result<String, String> {
+    init_agent_bridge_dir(&PathBuf::from(dir_path), &state_json, &protocol_md)
+}
+
+#[tauri::command]
+fn write_agent_bridge_state(dir_path: String, state_json: String) -> Result<(), String> {
+    write_agent_bridge_state_file(&PathBuf::from(dir_path), &state_json)
+}
+
+#[tauri::command]
+fn poll_agent_bridge_inbox(dir_path: String) -> Result<Vec<AgentBridgeCommand>, String> {
+    poll_agent_bridge_inbox_dir(&PathBuf::from(dir_path))
+}
+
+#[tauri::command]
+fn complete_agent_bridge_command(
+    dir_path: String,
+    file_name: String,
+    result_json: String,
+) -> Result<(), String> {
+    complete_agent_bridge_cmd(&PathBuf::from(dir_path), &file_name, &result_json)
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let runtime_state = AiRuntimeState::new().expect("failed to initialize HTTP runtime state");
@@ -237,7 +263,11 @@ pub fn run() {
             cancel_ai_stream,
             pick_markdown_files,
             load_custom_templates,
-            save_custom_templates
+            save_custom_templates,
+            init_agent_bridge,
+            write_agent_bridge_state,
+            poll_agent_bridge_inbox,
+            complete_agent_bridge_command
         ])
         .run(tauri::generate_context!())
         .expect("error while running 节点地图-KOKA application");

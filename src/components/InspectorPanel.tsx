@@ -28,6 +28,7 @@ interface InspectorPanelProps {
   onFocusNode: (nodeId: string) => void;
   onJumpToCanvasNode: (canvasId: string, nodeId: string) => void;
   onTogglePin: (canvasId: string, nodeId: string) => void;
+  onRequestDeleteNode: (nodeId: string) => void;
   isPinned: boolean;
   onNotify: (msg: string) => void;
 }
@@ -37,6 +38,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
   onFocusNode,
   onJumpToCanvasNode,
   onTogglePin,
+  onRequestDeleteNode,
   isPinned,
   onNotify
 }) => {
@@ -46,7 +48,6 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
     selectedNodeId,
     selectedEdgeId,
     updateNodeMeta,
-    deleteNode,
     addBlock,
     updateBlock,
     deleteBlock,
@@ -147,7 +148,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
         node={selectedNode}
         project={project}
         onJumpToCanvasNode={onJumpToCanvasNode}
-        onDeleteNode={deleteNode}
+        onDeleteNode={onRequestDeleteNode}
       />
     );
   }
@@ -156,11 +157,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
   const outgoingEdges = (activeCanvas?.edges ?? []).filter(e => e.source === selectedNode.id);
 
   const handleDeleteSelectedNode = () => {
-    const portalCount = referencingPortals.length;
-    deleteNode(selectedNode.id);
-    if (portalCount > 0) {
-      onNotify(`已删除源节点，注意有 ${portalCount} 个跨画布代理已失效（见底部体检）`);
-    }
+    onRequestDeleteNode(selectedNode.id);
   };
 
   return (
@@ -211,10 +208,10 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
           <button
             type="button"
             onClick={handleDeleteSelectedNode}
-            className="text-xs text-red-500 dark:text-red-400 hover:text-red-300 flex items-center gap-1"
-            title="删除节点"
+            className="text-xs px-1.5 py-0.5 rounded bg-red-500/10 hover:bg-red-500/20 text-red-500 dark:text-red-400 flex items-center gap-0.5 font-medium"
+            title="删除节点 (Delete)"
           >
-            <Trash2 className="w-3.5 h-3.5" />
+            <Trash2 className="w-3 h-3" /> 删除
           </button>
         </div>
       </div>

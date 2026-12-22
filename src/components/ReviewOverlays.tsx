@@ -392,6 +392,9 @@ interface StatusBarProps {
   issues: LintIssue[];
   autoSaveEnabled: boolean;
   lastSavedAt: string | null;
+  agentBridgeActive?: boolean;
+  lastAgentSyncAt?: string | null;
+  onOpenAgentSettings?: () => void;
   onToggleAutoSave: () => void;
   onJumpToIssue: (issue: LintIssue) => void;
 }
@@ -401,6 +404,9 @@ export const StatusBar: React.FC<StatusBarProps> = ({
   issues,
   autoSaveEnabled,
   lastSavedAt,
+  agentBridgeActive,
+  lastAgentSyncAt,
+  onOpenAgentSettings,
   onToggleAutoSave,
   onJumpToIssue
 }) => {
@@ -423,11 +429,22 @@ export const StatusBar: React.FC<StatusBarProps> = ({
           className={`hidden sm:inline-flex items-center gap-1 hover:text-slate-800 dark:hover:text-slate-100 ${
             autoSaveEnabled ? 'text-emerald-600 dark:text-emerald-400' : 'text-slate-400'
           }`}
-          title="点击切换自动保存（改动后 1.5s 节流落盘）"
+          title="点击切换自动保存（改动后 1.5s 落盘/存草稿）"
         >
           <span>{autoSaveEnabled ? '自动保存: 开' : '自动保存: 关'}</span>
           {lastSavedAt && <span className="opacity-80">({lastSavedAt})</span>}
         </button>
+        {agentBridgeActive && (
+          <button
+            type="button"
+            onClick={onOpenAgentSettings}
+            className="hidden md:inline-flex items-center gap-1 text-indigo-500 dark:text-indigo-400 hover:underline"
+            title="本地目录信箱桥接监听中（.agent_bridge/inbox）"
+          >
+            <span>Agent 信箱: 开</span>
+            {lastAgentSyncAt && <span className="opacity-80">({lastAgentSyncAt})</span>}
+          </button>
+        )}
       </div>
 
       <button

@@ -2,6 +2,33 @@
 
 版本号严格采用两段格式（逢 10 进 1）：`v1.0` → `v1.1` → … → `v1.9` → `v2.0`。
 
+## v2.2 (2026-12-22)
+
+### 新增
+- **全局自定义右键菜单**：新增 [src/components/ContextMenu.tsx](src/components/ContextMenu.tsx)，在画布空白处、节点与连线上接管原生右键菜单（输入框内保留系统菜单方便复制粘贴）：
+  - 画布空白：在此处速建节点、自动排版、适应视图、新建独立画布。
+  - 节点：检查/编辑（自动展开右侧栏）、复制 `@SHORT-ID`、红线锁定/解锁、钉选参考窗、追踪影响链 Trace、**删除节点**。
+  - 连线：定位起点/终点、切换连线模板、**删除连线**。
+- **明显的删除入口与 `Delete`/`Backspace` 快捷键 + 红线强锁定开关**：
+  - [src/hooks/useCanvasShortcuts.ts](src/hooks/useCanvasShortcuts.ts) 新增 `Delete` / `Backspace`（自动跳过文本输入态）并统一走 `pushHistory()` 单步撤销；[src/App.tsx](src/App.tsx) 设置 `deleteKeyCode={null}` 避免绕过保护。
+  - [src/components/InspectorPanel.tsx](src/components/InspectorPanel.tsx) 为删除按钮补充醒目「删除」文字标签；[src/components/CanvasNode.tsx](src/components/CanvasNode.tsx) 选中节点右上角同步提供删除图标。
+  - 新增 `strictRedlineDelete` 偏好开关（**默认开启**）：开启后已锁定红线节点必须先点锁解锁才能手动删除；关闭后删除时仍会弹出一次确认。
+- **左右侧栏可收起/展开**：[src/components/SidebarTree.tsx](src/components/SidebarTree.tsx) 与右侧栏均补充折叠按钮与贴边展开条，支持快捷键 `Ctrl+B` / `Ctrl+\` 并持久化展开状态。
+- **崩溃保护与未绑定目录草稿兜底**：
+  - 新增 [src/components/ErrorBoundary.tsx](src/components/ErrorBoundary.tsx) 与 [src/utils/errorLog.ts](src/utils/errorLog.ts)（全局捕获 `error` / `unhandledrejection` 并保留最近 30 条记录），崩溃恢复页支持一键导出内存项目紧急备份 JSON、重试渲染或恢复引导示例。
+  - 修复 [src/hooks/useAutoSave.ts](src/hooks/useAutoSave.ts) 在桌面端未绑定项目目录时跳过自动保存的问题：改为自动存入本地恢复草稿并在下次启动时自动恢复；同时新增 `beforeunload` 未保存关闭确认。
+- **统一全局「设置」弹窗**：顶栏新增齿轮图标与 [src/components/SettingsModal.tsx](src/components/SettingsModal.tsx)（`通用与保护` / `Agent 协作` / `模型服务` / `崩溃与快捷键` 4 大分页）。
+- **免鉴权本地目录信箱 Agent 桥接（方案 A）**：
+  - Rust 后端 [src-tauri/src/fs_ops.rs](src-tauri/src/fs_ops.rs) 与 [src-tauri/src/lib.rs](src-tauri/src/lib.rs) 新增 `init_agent_bridge` / `write_agent_bridge_state` / `poll_agent_bridge_inbox` / `complete_agent_bridge_command`（严格防路径穿越、原子写入）。
+  - 前端新增 [src/services/agentBridge.ts](src/services/agentBridge.ts)（自动生成 `.agent_bridge/PROTOCOL.md`）与 [src/hooks/useAgentBridge.ts](src/hooks/useAgentBridge.ts)（轮询 `inbox/*.json`，执行前自动创建 `.snapshots/agent_before_*.json` 安全快照，走单步撤销并尊重红线锁，结果回执写入 `processed/*.result.json`）。
+  - 底部状态栏显示 `Agent 信箱: 开` 与最近同步时间。
+
+### 测试
+- Rust 新增 `agent_bridge_mailbox_roundtrip` 单元测试（**9/9 全通**）；Vitest **5 文件 / 21 项全通**；`ego-browser` 实测右键菜单、红线锁定拦截、左右侧栏折叠与全局设置分页全部正常。
+
+### 变更
+- 升级应用与项目数据版本至 `v2.2`（`Cargo.toml` / `package.json` 机器清单记为 `2.2.0`）。
+
 ## v2.1 (2026-12-22)
 
 ### 新增

@@ -231,5 +231,38 @@ export const fsAdapter = {
     } catch {
       // Ignore storage errors in browser preview mode
     }
+  },
+
+  async initAgentBridge(dirPath: string | null, project: ProjectData, protocolMd: string): Promise<string | null> {
+    if (!isTauri() || !dirPath) return null;
+    const cleaned = stripEmbeddedDataUrlsForDisk(project);
+    return invoke<string>('init_agent_bridge', {
+      dirPath,
+      stateJson: JSON.stringify(cleaned, null, 2),
+      protocolMd
+    });
+  },
+
+  async writeAgentBridgeState(dirPath: string | null, project: ProjectData): Promise<void> {
+    if (!isTauri() || !dirPath) return;
+    const cleaned = stripEmbeddedDataUrlsForDisk(project);
+    await invoke('write_agent_bridge_state', {
+      dirPath,
+      stateJson: JSON.stringify(cleaned, null, 2)
+    });
+  },
+
+  async pollAgentBridgeInbox(dirPath: string | null): Promise<{ fileName: string; content: string }[]> {
+    if (!isTauri() || !dirPath) return [];
+    return invoke<{ fileName: string; content: string }[]>('poll_agent_bridge_inbox', { dirPath });
+  },
+
+  async completeAgentBridgeCommand(dirPath: string | null, fileName: string, result: unknown): Promise<void> {
+    if (!isTauri() || !dirPath) return;
+    await invoke('complete_agent_bridge_command', {
+      dirPath,
+      fileName,
+      resultJson: JSON.stringify(result, null, 2)
+    });
   }
 };

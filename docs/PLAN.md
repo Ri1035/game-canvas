@@ -112,7 +112,13 @@
 - 新增 `src/templates/showcaseProject.ts` 并设为默认初始项目（3 画布 / 17 节点 / 14 连线 / 4 红线锁 / 2 跨画布代理，`0 错误 / 0 警告`，可自由编辑删除或一键切换「极简空白画布」）。
 - 使用定制矢量图标 `public/app-icon.svg` 与 `src-tauri/icons/icon.ico`（简体中文 NSIS `targets: ["nsis"]`）执行 `npm run tauri:build` 产出正式 Windows 安装包：**`2.65 MiB`**（`release/节点地图-KOKA_v2.1_x64-setup.exe`）与独立主程序 **`8.88 MiB`**（`release/节点地图-KOKA_v2.1.exe`），已同步上传至 GitHub Release `v2.1`。
 
-### 后续演进建议（v2.2+）
+### v2.2（已完成）：桌面体验补齐、崩溃保护、全局设置与免鉴权目录信箱 Agent 桥接
+- 全局右键菜单（画布/节点/连线）、`Delete`/`Backspace` 快捷键、红线节点强锁定开关（默认开启，可切换）、左右侧栏可折叠（`Ctrl+B` / `Ctrl+\`）。
+- 新增 `ErrorBoundary` 崩溃恢复页、全局异常捕获环缓、未绑定项目目录本地恢复草稿与 `beforeunload` 拦截。
+- 新增顶栏齿轮「全局设置」弹窗与方案 A 本地 `.agent_bridge/` 目录信箱桥接（零端口、免 Token、执行前自动存快照、回执写入 `processed/*.result.json`）。
+- 测试基线：Vitest **5 文件 / 21 项全通**，Rust **9/9 全通**。
+
+### 后续演进建议（v2.3+）
 - `@SHORT-ID:rowKey` 行级引用校验与表格主键重复体检。
 - 按增量变更单定向导出 `TASK_PROMPT.md` + 字符/Token 预估。
 - 真实模型端点联调（Ollama / LM Studio / OpenAI 兼容 / DeepSeek）验证 SSE 流式输出与 `cancel_ai_stream`。
