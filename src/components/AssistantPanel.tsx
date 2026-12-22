@@ -1,7 +1,12 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   AlertTriangle,
+  Bot,
   Calculator,
+  Check,
+  ChevronDown,
+  ChevronUp,
+  Copy,
   FileCode2,
   Loader2,
   RotateCcw,
@@ -12,6 +17,7 @@ import {
   Stethoscope,
   Wand2
 } from 'lucide-react';
+import { buildAgentConnectPrompt } from '../services/agentBridge';
 import { cancelAiStream, requestChatCompletionStream, type AiSettings, type ChatMessage } from '../services/aiClient';
 import {
   AGENT_SYSTEM_PROMPT,
@@ -27,7 +33,11 @@ import { useProjectStore } from '../store/useProjectStore';
 
 interface AssistantPanelProps {
   settings: AiSettings;
+  projectDir: string | null;
+  bridgeActive: boolean;
+  agentBridgeEnabled: boolean;
   onOpenSettings: () => void;
+  onOpenAgentSettings: () => void;
   onExportTaskPrompt: () => void;
   onJumpToIssue: (issue: LintIssue) => void;
   onNotify: (msg: string) => void;
@@ -57,7 +67,11 @@ function formatStats(stats: PatchApplyStats): string {
 
 export const AssistantPanel: React.FC<AssistantPanelProps> = ({
   settings,
+  projectDir,
+  bridgeActive,
+  agentBridgeEnabled,
   onOpenSettings,
+  onOpenAgentSettings,
   onExportTaskPrompt,
   onJumpToIssue,
   onNotify
@@ -66,6 +80,9 @@ export const AssistantPanel: React.FC<AssistantPanelProps> = ({
   const [input, setInput] = useState('');
   const [busy, setBusy] = useState(false);
   const [streamingText, setStreamingText] = useState('');
+  const [promptExpanded, setPromptExpanded] = useState(false);
+  const [promptCopied, setPromptCopied] = useState(false);
+  const copyTimerRef = useRef<number | null>(null);
   const abortRef = useRef<AbortController | null>(null);
   const activeRequestIdRef = useRef<string | null>(null);
   const cancelledRef = useRef(false);
@@ -74,9 +91,53 @@ export const AssistantPanel: React.FC<AssistantPanelProps> = ({
     {
       id: 'welcome',
       role: 'assistant',
-      text: '已就绪。支持流式输出与直接修改画布（整批操作单步 Ctrl+Z 可撤回），也可先点击「本地体检」或「导出施工包」离线运行。'
+      text: '外部 Agent 可直接复制上方提示词连接 .agent_bridge 信箱（免配置模型）；也可在右上齿轮配置内置直连模型，或离线使用「本地静态体检 / 导出施工包」。'
     }
   ]);
+
+  const connectPrompt = buildAgentConnectPrompt(projectDir);
+  const bridgeStatusLabel = bridgeActive
+    ? '监听中'
+    : !agentBridgeEnabled
+      ? '已关闭'
+      : !projectDir
+        ? '未绑目录'
+        : '预览模式';
+  const bridgeStatusClass = bridgeActive
+    ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border-emerald-500/30'
+    : 'bg-amber-500/15 text-amber-600 dark:text-amber-400 border-amber-500/30';
+
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
+    };
+  }, []);
+
+  const handleCopyConnectPrompt = async () => {
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(connectPrompt);
+      } else {
+        throw new Error('clipboard api unavailable');
+      }
+    } catch {
+      const ta = document.createElement('textarea');
+      ta.value = connectPrompt;
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand('copy');
+      document.body.removeChild(ta);
+    }
+    setPromptCopied(true);
+    if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
+    copyTimerRef.current = window.setTimeout(() => {
+      setPromptCopied(false);
+      copyTimerRef.current = null;
+    }, 1800);
+    onNotify(projectDir ? '已复制外部 Agent 接入提示词，粘贴到你的 Agent 即可连接' : '已复制接入提示词模板（绑定项目目录后会自动填入真实路径）');
+  };
 
   useEffect(() => {
     feedEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
@@ -242,10 +303,10 @@ export const AssistantPanel: React.FC<AssistantPanelProps> = ({
       <div className="px-3 py-2 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2 bg-slate-50/70 dark:bg-[#0d1117]/60">
         <div className="min-w-0">
           <div className="text-[11px] font-mono truncate text-slate-700 dark:text-slate-200">
-            {settings.model || '未配置模型'}
+            {settings.model.trim() || '未配置内置模型（可选）'}
           </div>
-          <div className="text-[10px] font-mono truncate text-slate-400">
-            {settings.baseUrl}
+          <div className="text-[10px] truncate text-slate-400">
+            {settings.model.trim() ? settings.baseUrl : '仅内置对话需要；外部 Agent 可直接用下方提示词'}
           </div>
         </div>
         <button
@@ -256,6 +317,53 @@ export const AssistantPanel: React.FC<AssistantPanelProps> = ({
         >
           <Settings className="w-3.5 h-3.5 text-slate-500 dark:text-slate-300" />
         </button>
+      </div>
+
+      {/* External Agent quick-connect prompt */}
+      <div className="p-2.5 border-b border-slate-200 dark:border-slate-800 bg-indigo-500/[0.04] space-y-2">
+        <div className="flex items-center justify-between gap-1.5">
+          <div className="flex items-center gap-1.5 min-w-0">
+            <Bot className="w-3.5 h-3.5 text-indigo-400 shrink-0" />
+            <span className="text-[11px] font-semibold truncate">外部 Agent 接入提示词</span>
+            <span className={`text-[9px] px-1.5 py-0.5 rounded-full border shrink-0 font-medium ${bridgeStatusClass}`}>
+              {bridgeStatusLabel}
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setPromptExpanded(prev => !prev)}
+            className="text-[10px] text-slate-400 hover:text-indigo-400 flex items-center gap-0.5 shrink-0"
+            title={promptExpanded ? '收起预览' : '展开完整提示词'}
+          >
+            {promptExpanded ? <ChevronUp className="w-3 h-3" /> : <ChevronDown className="w-3 h-3" />}
+            {promptExpanded ? '收起' : '展开'}
+          </button>
+        </div>
+        <pre
+          className={`p-2 rounded-lg bg-white dark:bg-[#0d1117] border border-slate-200 dark:border-slate-800 text-[10px] font-mono text-slate-600 dark:text-slate-300 whitespace-pre-wrap break-all overflow-y-auto leading-relaxed select-all ${
+            promptExpanded ? 'max-h-56' : 'max-h-16'
+          }`}
+        >
+          {connectPrompt}
+        </pre>
+        <div className="flex items-center gap-1.5">
+          <button
+            type="button"
+            onClick={handleCopyConnectPrompt}
+            className="flex-1 px-2.5 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-[11px] font-semibold flex items-center justify-center gap-1.5 transition-colors"
+          >
+            {promptCopied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+            {promptCopied ? '已复制，去粘贴吧' : '复制提示词'}
+          </button>
+          <button
+            type="button"
+            onClick={onOpenAgentSettings}
+            className="px-2 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 hover:bg-slate-200 dark:hover:bg-slate-800 text-[11px] text-slate-600 dark:text-slate-300 shrink-0"
+            title="打开 Agent 协作设置"
+          >
+            信箱设置
+          </button>
+        </div>
       </div>
 
       {/* Quick Actions */}

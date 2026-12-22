@@ -1,6 +1,7 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   Bot,
+  Check,
   Copy,
   History,
   Lock,
@@ -14,12 +15,14 @@ import {
 import { APP_VERSION } from '../types/schema';
 import type { AppPreferences } from '../hooks/useAppSettings';
 import type { AiSettings } from '../services/aiClient';
+import { buildAgentConnectPrompt } from '../services/agentBridge';
 import { clearRuntimeErrors, getRuntimeErrors } from '../utils/errorLog';
 import { clearRecoveryDraft, hasRecoveryDraft } from '../hooks/useAutoSave';
 
-type SettingsTab = 'general' | 'agent' | 'ai' | 'safety';
+export type SettingsTab = 'general' | 'agent' | 'ai' | 'safety';
 
 interface SettingsModalProps {
+  initialTab?: SettingsTab;
   theme: 'dark' | 'light';
   autoSaveEnabled: boolean;
   prefs: AppPreferences;
@@ -49,6 +52,7 @@ const SHORTCUTS = [
 ];
 
 export const SettingsModal: React.FC<SettingsModalProps> = ({
+  initialTab = 'general',
   theme,
   autoSaveEnabled,
   prefs,
@@ -65,13 +69,41 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   onNotify,
   onClose
 }) => {
-  const [tab, setTab] = useState<SettingsTab>('general');
+  const [tab, setTab] = useState<SettingsTab>(initialTab);
+  const [promptCopied, setPromptCopied] = useState(false);
   const [errorVersion, setErrorVersion] = useState(0);
   const [draftExists, setDraftExists] = useState(hasRecoveryDraft);
   const errors = getRuntimeErrors();
   void errorVersion;
 
+  useEffect(() => {
+    setTab(initialTab);
+  }, [initialTab]);
+
   const bridgePath = projectDir ? `${projectDir}\\.agent_bridge` : null;
+  const connectPrompt = buildAgentConnectPrompt(projectDir);
+
+  const handleCopyPrompt = async () => {
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(connectPrompt);
+      } else {
+        throw new Error('clipboard api unavailable');
+      }
+    } catch {
+      const ta = document.createElement('textarea');
+      ta.value = connectPrompt;
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand('copy');
+      document.body.removeChild(ta);
+    }
+    setPromptCopied(true);
+    window.setTimeout(() => setPromptCopied(false), 1800);
+    onNotify('已复制外部 Agent 接入提示词');
+  };
 
   const tabs: { id: SettingsTab; label: string; icon: React.ReactNode }[] = [
     { id: 'general', label: '通用与保护', icon: <SlidersHorizontal className="w-3.5 h-3.5" /> },
@@ -283,6 +315,23 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       立即写入 PROTOCOL.md 与 state.json
                     </button>
                   </div>
+                </div>
+
+                <div className="p-3 rounded-xl bg-slate-50 dark:bg-[#0d1117] border border-slate-200 dark:border-slate-800 space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-semibold">一键接入提示词（粘贴给外部 Agent）</span>
+                    <button
+                      type="button"
+                      onClick={handleCopyPrompt}
+                      className="px-2.5 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-[11px] font-semibold flex items-center gap-1 shrink-0"
+                    >
+                      {promptCopied ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
+                      {promptCopied ? '已复制' : '复制接入提示词'}
+                    </button>
+                  </div>
+                  <pre className="p-2.5 rounded-lg bg-white dark:bg-[#161b22] border border-slate-200 dark:border-slate-800 text-[10px] font-mono text-slate-600 dark:text-slate-300 whitespace-pre-wrap break-all max-h-40 overflow-y-auto leading-relaxed select-all">
+                    {connectPrompt}
+                  </pre>
                 </div>
 
                 <div className="text-[11px] text-slate-400 leading-relaxed space-y-1">

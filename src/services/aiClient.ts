@@ -27,9 +27,9 @@ export const AI_PRESETS: AiPreset[] = [
     id: 'ollama',
     name: 'Ollama (本地)',
     baseUrl: 'http://localhost:11434/v1',
-    defaultModel: 'qwen2.5:7b',
+    defaultModel: '',
     requiresKey: false,
-    hint: '本地服务无需 API Key，确保已启动 ollama serve 并拉取模型。'
+    hint: '本地服务无需 API Key；启动 ollama serve 后点击「拉取模型列表」选择已安装的模型。'
   },
   {
     id: 'lm_studio',
@@ -61,7 +61,7 @@ export const DEFAULT_AI_SETTINGS: AiSettings = {
   presetId: 'ollama',
   baseUrl: 'http://localhost:11434/v1',
   apiKey: '',
-  model: 'qwen2.5:7b',
+  model: '',
   temperature: 0.4
 };
 

@@ -16,7 +16,7 @@ import { SidebarTree } from './components/SidebarTree';
 import { InspectorPanel } from './components/InspectorPanel';
 import { AssistantPanel } from './components/AssistantPanel';
 import { AiSettingsModal } from './components/AiSettingsModal';
-import { SettingsModal } from './components/SettingsModal';
+import { SettingsModal, type SettingsTab } from './components/SettingsModal';
 import { ContextMenu, type ContextMenuTarget } from './components/ContextMenu';
 import { TopToolbar } from './components/TopToolbar';
 import { GlobalTableView } from './components/GlobalTableView';
@@ -125,6 +125,7 @@ const CanvasWorkspace: React.FC = () => {
   const [aiSettings, setAiSettings] = useState<AiSettings>(DEFAULT_AI_SETTINGS);
   const [aiSettingsOpen, setAiSettingsOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [settingsInitialTab, setSettingsInitialTab] = useState<SettingsTab>('general');
   const [contextMenu, setContextMenu] = useState<ContextMenuTarget | null>(null);
   const [importModalOpen, setImportModalOpen] = useState(false);
   const [importPasteText, setImportPasteText] = useState('');
@@ -861,7 +862,10 @@ const CanvasWorkspace: React.FC = () => {
           onOpenSearch={() => setSearchOpen(true)}
           onAutoLayout={handleAutoLayout}
           onOpenSnapshots={handleOpenSnapshots}
-          onOpenSettings={() => setSettingsOpen(true)}
+          onOpenSettings={() => {
+            setSettingsInitialTab('general');
+            setSettingsOpen(true);
+          }}
         />
 
         <div className="flex-1 flex min-h-0 overflow-hidden">
@@ -1099,7 +1103,14 @@ const CanvasWorkspace: React.FC = () => {
                   ) : (
                     <AssistantPanel
                       settings={aiSettings}
+                      projectDir={projectDir}
+                      bridgeActive={bridgeActive}
+                      agentBridgeEnabled={prefs.agentBridgeEnabled}
                       onOpenSettings={() => setAiSettingsOpen(true)}
+                      onOpenAgentSettings={() => {
+                        setSettingsInitialTab('agent');
+                        setSettingsOpen(true);
+                      }}
                       onExportTaskPrompt={handleExportTaskPrompt}
                       onJumpToIssue={handleJumpToIssue}
                       onNotify={showToast}
@@ -1127,7 +1138,10 @@ const CanvasWorkspace: React.FC = () => {
           lastSavedAt={lastSavedAt}
           agentBridgeActive={bridgeActive}
           lastAgentSyncAt={lastAgentSyncAt}
-          onOpenAgentSettings={() => setSettingsOpen(true)}
+          onOpenAgentSettings={() => {
+            setSettingsInitialTab('agent');
+            setSettingsOpen(true);
+          }}
           onToggleAutoSave={handleToggleAutoSave}
           onJumpToIssue={handleJumpToIssue}
         />
@@ -1178,6 +1192,7 @@ const CanvasWorkspace: React.FC = () => {
 
         {settingsOpen && (
           <SettingsModal
+            initialTab={settingsInitialTab}
             theme={theme}
             autoSaveEnabled={autoSaveEnabled}
             prefs={prefs}

@@ -118,7 +118,12 @@
 - 新增顶栏齿轮「全局设置」弹窗与方案 A 本地 `.agent_bridge/` 目录信箱桥接（零端口、免 Token、执行前自动存快照、回执写入 `processed/*.result.json`）。
 - 测试基线：Vitest **5 文件 / 21 项全通**，Rust **9/9 全通**。
 
-### 后续演进建议（v2.3+）
+### v2.3（已完成，待按需重新打包）：外部 Agent 一键接入提示词与默认模型提示修正
+- 新增 `buildAgentConnectPrompt(projectDir)` 并在「智能助手」面板顶部及「全局设置 → Agent 协作」同步提供可展开、一键复制的 `.agent_bridge` 接入提示词卡片（含实时监听状态与直达信箱设置入口）。
+- 清空 `DEFAULT_AI_SETTINGS.model` 与 Ollama 预设硬编码的 `qwen2.5:7b`，明确标注内置模型为可选项，消除“软件预装了 `qwen2.5:7b`”的误解。
+- 测试基线：Vitest **6 文件 / 24 项全通**，Rust **9/9 全通**。
+
+### 后续演进建议（v2.4+）
 - `@SHORT-ID:rowKey` 行级引用校验与表格主键重复体检。
 - 按增量变更单定向导出 `TASK_PROMPT.md` + 字符/Token 预估。
 - 真实模型端点联调（Ollama / LM Studio / OpenAI 兼容 / DeepSeek）验证 SSE 流式输出与 `cancel_ai_stream`。

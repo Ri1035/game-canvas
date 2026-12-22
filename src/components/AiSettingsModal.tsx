@@ -170,7 +170,7 @@ export const AiSettingsModal: React.FC<AiSettingsModalProps> = ({
               type="text"
               value={draft.model}
               onChange={e => setDraft(prev => ({ ...prev, model: e.target.value }))}
-              placeholder="qwen2.5:7b / gpt-4o-mini / deepseek-chat"
+              placeholder="填写已安装或云端可用的模型名（如 deepseek-chat / gpt-4o-mini）"
               className="w-full px-3 py-2 rounded-lg font-mono bg-slate-50 dark:bg-[#0d1117] border border-slate-300 dark:border-slate-700 focus:outline-none focus:border-indigo-500"
             />
             {models.length > 0 && (

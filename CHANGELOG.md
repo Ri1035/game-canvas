@@ -2,6 +2,23 @@
 
 版本号严格采用两段格式（逢 10 进 1）：`v1.0` → `v1.1` → … → `v1.9` → `v2.0`。
 
+## v2.3 (2026-12-22)
+
+### 新增
+- **外部 Agent 一键接入提示词卡片**：
+  - 在 [src/services/agentBridge.ts](src/services/agentBridge.ts) 新增 `buildAgentConnectPrompt(projectDir)`：已绑定目录时自动填入规范化后的 `<项目目录>\.agent_bridge` 真实路径；未绑定目录时提供 `<你的项目目录>\.agent_bridge` 复用模板。提示词涵盖读取 `PROTOCOL.md`/`state.json`、首次汇报项目概况、`inbox/` 补丁投递、`processed/*.result.json` 回执校验及红线锁/快照保护规则。
+  - 在右侧 [src/components/AssistantPanel.tsx](src/components/AssistantPanel.tsx)（「智能助手」分页）顶部新增带状态徽章（`监听中` / `未绑目录` / `已关闭` / `预览模式`）、可展开预览与一键**「复制提示词」**（含 clipboard 降级兜底）的接入卡片，并提供直达「信箱设置」的快捷按钮。
+  - 在 [src/components/SettingsModal.tsx](src/components/SettingsModal.tsx) 的「Agent 协作」分页同步嵌入同一份一键复制提示词卡片，并支持通过 `initialTab` 直达对应设置页。
+
+### 修复
+- **消除未安装模型误导**：将 [src/services/aiClient.ts](src/services/aiClient.ts) 中 `DEFAULT_AI_SETTINGS.model` 与 `Ollama (本地)` 预设的默认模型名由 `qwen2.5:7b` 改为留空（`''`），并更新 [src/components/AiSettingsModal.tsx](src/components/AiSettingsModal.tsx) 输入占位提示与「智能助手」顶部显示为「未配置内置模型（可选）」，避免未配置内置直连模型时让人误以为软件预装了本地模型。
+
+### 测试
+- 新增 [src/__tests__/agentBridge.test.ts](src/__tests__/agentBridge.test.ts)（3 项），Vitest 提升至 **6 文件 / 24 项全通**。
+
+### 变更
+- 按逢 10 进 1 规则升级应用与项目数据版本至 `v2.3`（`Cargo.toml` / `package.json` 机器清单记为 `2.3.0`）。
+
 ## v2.2 (2026-12-22)
 
 ### 新增
