@@ -18,7 +18,7 @@ import { AssistantPanel } from './components/AssistantPanel';
 import { AiSettingsModal } from './components/AiSettingsModal';
 import { TopToolbar } from './components/TopToolbar';
 import { GlobalTableView } from './components/GlobalTableView';
-import { TableModal, parseTsvText } from './components/TableModal';
+import { TableModal } from './components/TableModal';
 import {
   ExportPreviewModal,
   ImportMarkdownModal,
@@ -43,6 +43,7 @@ import {
 import { computeTraceSets, matchesPerspective, type PerspectiveFilter } from './utils/graphAnalysis';
 import { buildTaskPromptMarkdown, lintProject, type LintIssue } from './services/canvasAgent';
 import { useAutoSave } from './hooks/useAutoSave';
+import { useCanvasPaste } from './hooks/useCanvasPaste';
 import { useCanvasShortcuts } from './hooks/useCanvasShortcuts';
 import {
   DEFAULT_AI_SETTINGS,
@@ -57,7 +58,7 @@ const nodeTypes: NodeTypes = {
   gameNode: CanvasNode
 };
 
-const uid = () => Math.random().toString(36).slice(2, 9);
+const EMPTY_SET = new Set<string>();
 
 interface QuickAddMenuState {
   screenX: number;
@@ -598,77 +599,23 @@ const CanvasWorkspace: React.FC = () => {
     [screenToFlowPosition]
   );
 
-  // Smart Paste on empty canvas
-  useEffect(() => {
-    const onPaste = (e: ClipboardEvent) => {
-      if (viewMode !== 'canvas' || tableModalState || searchOpen || snapshotsOpen || exportPreview || aiSettingsOpen || importModalOpen) return;
-      const target = e.target as HTMLElement | null;
-      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)) return;
+  const canSmartPaste =
+    viewMode === 'canvas' &&
+    !tableModalState &&
+    !searchOpen &&
+    !snapshotsOpen &&
+    !exportPreview &&
+    !aiSettingsOpen &&
+    !importModalOpen;
 
-      const items = Array.from(e.clipboardData?.items ?? []);
-      const rect = canvasRef.current?.getBoundingClientRect();
-      const centerScreen = rect
-        ? { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 }
-        : { x: window.innerWidth / 2, y: window.innerHeight / 2 };
-      const flowPos = screenToFlowPosition(centerScreen);
-      const nodePos = { x: Math.round((flowPos.x - 160) / 16) * 16, y: Math.round((flowPos.y - 100) / 16) * 16 };
-
-      const imgItem = items.find(i => i.type.startsWith('image/'));
-      if (imgItem) {
-        const file = imgItem.getAsFile();
-        if (!file) return;
-        e.preventDefault();
-        const ext = file.type.split('/')[1]?.replace('+xml', '') || 'png';
-        const filename = `pasted_${Date.now()}.${ext}`;
-        const reader = new FileReader();
-        reader.onload = async () => {
-          const dataUrl = String(reader.result || '');
-          try {
-            const saved = await fsAdapter.saveImageAsset(projectDir, filename, dataUrl);
-            addNodeWithBlock(
-              'note',
-              '粘贴参考图',
-              { id: uid(), kind: 'image', filename, src: saved.src, assetPath: saved.assetPath, description: '', collapsed: false, previewSize: 'md' },
-              nodePos
-            );
-            showToast(saved.storedOnDisk ? `已创建图片节点并归档至 ${saved.assetPath}` : '已从剪贴板创建图片节点');
-          } catch (err) {
-            showToast(`图片粘贴失败：${String(err)}`);
-          }
-        };
-        reader.readAsDataURL(file);
-        return;
-      }
-
-      const text = e.clipboardData?.getData('text/plain') ?? '';
-      if (!text.trim()) return;
-      e.preventDefault();
-
-      if (text.includes('\t')) {
-        const parsed = parseTsvText(text);
-        if (parsed.length > 0) {
-          const maxCols = Math.max(...parsed.map(r => r.length));
-          const hasHeader = parsed.length >= 2;
-          const columns = hasHeader
-            ? Array.from({ length: maxCols }, (_, i) => parsed[0][i]?.trim() || `列${i + 1}`)
-            : Array.from({ length: maxCols }, (_, i) => `列${i + 1}`);
-          const dataRows = (hasHeader ? parsed.slice(1) : parsed).map(r =>
-            Array.from({ length: maxCols }, (_, i) => r[i] ?? '')
-          );
-          addNodeWithBlock('data_table', '粘贴数据表', { id: uid(), kind: 'table', title: '粘贴表格', columns, rows: dataRows }, nodePos);
-          showToast(`已从剪贴板创建表格节点（${dataRows.length} 行）`);
-          return;
-        }
-      }
-
-      const firstLine = text.split(/\r?\n/)[0].replace(/^#+\s*/, '').trim();
-      addNodeWithBlock('note', firstLine ? firstLine.slice(0, 24) : '粘贴文本节点', { id: uid(), kind: 'markdown', title: '剪贴板文本', content: text }, nodePos);
-      showToast('已从剪贴板创建文本节点');
-    };
-
-    window.addEventListener('paste', onPaste);
-    return () => window.removeEventListener('paste', onPaste);
-  }, [addNodeWithBlock, aiSettingsOpen, exportPreview, importModalOpen, projectDir, screenToFlowPosition, searchOpen, showToast, snapshotsOpen, tableModalState, viewMode]);
+  useCanvasPaste({
+    enabled: canSmartPaste,
+    canvasRef,
+    projectDir,
+    screenToFlowPosition,
+    addNodeWithBlock,
+    showToast
+  });
 
   const handleShortcutEscape = useCallback(() => {
     setQuickAddMenu(null);
@@ -770,21 +717,38 @@ const CanvasWorkspace: React.FC = () => {
     selectedNodeId && pinnedRefs.some(p => p.canvasId === project.activeCanvasId && p.nodeId === selectedNodeId)
   );
 
+  const handleOpenTableModal = useCallback(
+    (nodeId: string, blockId: string) => {
+      setTableModalState({ canvasId: project.activeCanvasId, nodeId, blockId });
+    },
+    [project.activeCanvasId]
+  );
+
+  const canvasNodeContextValue = useMemo(
+    () => ({
+      openTableModal: handleOpenTableModal,
+      focusNode,
+      jumpToCanvasNode,
+      jumpToShortId,
+      perspective,
+      traceNodeId: traceResult?.rootId ?? null,
+      traceUpstream: traceResult?.upstreamNodes ?? EMPTY_SET,
+      traceDownstream: traceResult?.downstreamNodes ?? EMPTY_SET,
+      walkthroughNodeId: walkthroughCurrentId
+    }),
+    [
+      focusNode,
+      handleOpenTableModal,
+      jumpToCanvasNode,
+      jumpToShortId,
+      perspective,
+      traceResult,
+      walkthroughCurrentId
+    ]
+  );
+
   return (
-    <CanvasNodeContext.Provider
-      value={{
-        openTableModal: (nodeId, blockId) =>
-          setTableModalState({ canvasId: project.activeCanvasId, nodeId, blockId }),
-        focusNode,
-        jumpToCanvasNode,
-        jumpToShortId,
-        perspective,
-        traceNodeId: traceResult?.rootId ?? null,
-        traceUpstream: traceResult?.upstreamNodes ?? new Set(),
-        traceDownstream: traceResult?.downstreamNodes ?? new Set(),
-        walkthroughNodeId: walkthroughCurrentId
-      }}
-    >
+    <CanvasNodeContext.Provider value={canvasNodeContextValue}>
       <div className="h-screen w-screen flex flex-col bg-slate-100 dark:bg-[#0d1117] text-slate-900 dark:text-slate-100">
         <TopToolbar
           viewMode={viewMode}
@@ -882,9 +846,11 @@ const CanvasWorkspace: React.FC = () => {
                 {walkthroughHistory.length > 0 && activeCanvas && (
                   <WalkthroughOverlay
                     activeCanvas={activeCanvas}
+                    allCanvases={project.canvases}
                     historyIds={walkthroughHistory}
                     onStepTo={handleWalkthroughStep}
                     onStepBack={handleWalkthroughBack}
+                    onJumpCrossCanvas={jumpToCanvasNode}
                     onExit={() => setWalkthroughHistory([])}
                   />
                 )}

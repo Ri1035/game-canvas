@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { buildAgentExportPackage } from '../utils/markdownExporter';
+import {
+  buildAgentExportPackage,
+  escapeMermaid,
+  makeUniqueFileName,
+  renderMarkdownTable,
+  toMermaidId
+} from '../utils/markdownExporter';
 import { parseMarkdownByHeadings, parseMarkdownToNodes } from '../utils/markdownImporter';
 import type { ProjectData } from '../types/schema';
 
@@ -161,5 +167,26 @@ describe('markdown export & import sync', () => {
     expect(parsed[2].category).toBe('mechanic');
     expect(parsed[2].status).toBe('in_progress');
     expect(parsed[3].category).toBe('data_table');
+  });
+
+  it('sanitizes Windows reserved filenames, Mermaid special chars, and truncates Markdown tables cleanly', () => {
+    const used = new Set<string>();
+    expect(makeUniqueFileName('CON', used)).toBe('_CON.md');
+    expect(makeUniqueFileName('nul', used)).toBe('_nul.md');
+    expect(makeUniqueFileName('COM1.spec', used)).toBe('_COM1.spec.md');
+
+    expect(toMermaidId('end', 'n1')).toBe('n_end');
+    expect(toMermaidId('01-boss', 'n2')).toBe('n_01_boss');
+    expect(toMermaidId('subgraph', 'n3')).toBe('n_subgraph');
+
+    expect(escapeMermaid('伤害 "暴击" | HP < 30% & `buff`\n换行')).toBe(
+      "伤害 '暴击' / HP ＜ 30% & 'buff' 换行"
+    );
+
+    const truncated = renderMarkdownTable(['id', 'val'], [['a', '1'], ['b', '2'], ['c', '3']], 2);
+    expect(truncated).toContain('| a | 1 |');
+    expect(truncated).toContain('| b | 2 |');
+    expect(truncated).not.toContain('| c | 3 |');
+    expect(truncated).toContain('其余 1 行');
   });
 });

@@ -96,16 +96,22 @@
 - `GlobalTableView.tsx` 新增红线角标、「仅红线」筛选、行内锁定开关与 4 列排序。
 - 抽离 `src/hooks/useCanvasShortcuts.ts`；新增 `storeAndTsv.test.ts` 与标题优先级回归测试（Vitest 共 **5 文件 / 17 项通过**）。
 
-### 后续演进建议（v1.9+）
+### v1.9（已完成 · 未发行，待用户确认后打标发行）：服务与粘贴模块化、`broken_ref` 体检、跨画布推演与导出加固
+- 拆分 `canvasAgent.ts`（851 → 380 行）为 `patchParser.ts` / `projectLinter.ts` / `canvasAgent.ts`，抽离 `useCanvasPaste.ts` 并对 `CanvasNodeContext` 做 `useMemo` 复用。
+- 新增 `broken_ref` 悬空 `@SHORT-ID` 体检（忽略代码块与 `@export`/`@onready`），在 `antagon-vs` 真实文档实测零误报；`serializeCanvasContext` 标出 `locked=true` 与 `portalTo`，`applyCanvasPatch` 报告 `skippedLocked`。
+- `WalkthroughOverlay` 增加代理出边「跨画布」徽章与「跨画布跳源节点」按钮；`markdownExporter.ts` 共享 `renderMarkdownTable` 并加固 Windows 保留名与 Mermaid 特殊字符转义。
+- Vitest 扩充至 **5 文件 / 19 项全通**，Rust **8/8 全通**；`ego-browser` 实测 `1440×900` 跨画布推演跳转与 `1024×680` 窄屏无报错。
+
+### 后续演进建议（v2.0+）
 - 按明确约定：**不接入 CI，未经用户指令不创建发行标签 / Release / 安装包**。
 - 完成真实桌面窗口交互验收（`npm run tauri:dev`）：原生目录选择、`assets/` 归档与重启后 `convertFileSrc` 回显、`exports/` 与 `.snapshots/` 读写、`pick_markdown_files` 多选、跨项目 `custom_templates.json` 持久化、生产 CSP 实测。
 - 使用真实本地/在线端点（Ollama / LM Studio / OpenAI 兼容 / DeepSeek）验证 Rust `reqwest` 代理、模型列表拉取、SSE 流式传输与中途取消。
-- 视需要继续瘦身大文件（`App.tsx` / `useProjectStore.ts` / `canvasAgent.ts` / `InspectorPanel.tsx`）、跨画布直连线或 `cargo clippy` 检查。
+- 视需要继续瘦身 `useProjectStore.ts`（899 行）/ `InspectorPanel.tsx`（637 行）、跨画布直连线或安装 `cargo clippy` 检查。
 - 待用户指令「发行」后再打标签、发布 GitHub Release 并执行 `npm run tauri:build` 正式打包。
 
 ## 5. 换设备交接检查表
 
-- **仓库基线**：`https://github.com/Ri1035/game-canvas.git`，分支 `main`，开发版 `v1.8`（已发行标签 `v1.7`）。
-- **已验证（本地）**：`npm test`（Vitest 5 文件 / 17 项通过）、`npm run build`（`tsc && vite build`，0 警告）、`cargo test --manifest-path src-tauri/Cargo.toml`（8/8 通过，0 警告）、`cargo build`（0 警告）、`antagon-vs` 只读基准复测（`03_战斗系统规格.md` 全项精准分类）、`ego-browser` 总表「仅红线」筛选与排序核查。
+- **仓库基线**：`https://github.com/Ri1035/game-canvas.git`，分支 `main`，开发版 `v1.9`（已发行标签 `v1.7`）。
+- **已验证（本地）**：`npm test`（Vitest 5 文件 / 19 项通过）、`npm run build`（`tsc && vite build`，0 警告）、`cargo test --manifest-path src-tauri/Cargo.toml`（8/8 通过，0 警告）、`cargo build`（0 警告）、`antagon-vs` 只读基准（30 个拆卡节点零误报、Mermaid 导出校验通过）、`ego-browser` 跨画布推演与窄屏布局核查（0 控制台错误）。
 - **未在当前环境验收**：桌面壳交互实测（`tauri:dev` 及生产 CSP 校验）、安装包构建（`tauri:build`）、真实模型接口联调、`cargo clippy`。
 - **仓库外需单独备份/重配**：`%APPDATA%\com.ri1035.koka.nodemap\`（`settings.json`、`ai_settings.json`、`custom_templates.json`）及用户游戏设定项目目录（`project.json`、`assets/`、`exports/`、`.snapshots/`）。

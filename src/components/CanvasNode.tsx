@@ -11,8 +11,12 @@ import {
   Maximize2,
   Table2
 } from 'lucide-react';
-import { DEV_STATUS_META, NODE_TYPE_META, type GameNode, type ImagePreviewSize } from '../types/schema';
+import { DEV_STATUS_META, NODE_TYPE_META, type GameEdge, type GameNode, type ImagePreviewSize } from '../types/schema';
 import { useProjectStore } from '../store/useProjectStore';
+import { matchesPerspective } from '../utils/graphAnalysis';
+
+const EMPTY_SET = new Set<string>();
+const EMPTY_EDGES: GameEdge[] = [];
 
 export interface CanvasNodeContextValue {
   openTableModal: (nodeId: string, blockId: string) => void;
@@ -33,8 +37,8 @@ export const CanvasNodeContext = React.createContext<CanvasNodeContextValue>({
   jumpToShortId: () => {},
   perspective: 'all',
   traceNodeId: null,
-  traceUpstream: new Set(),
-  traceDownstream: new Set(),
+  traceUpstream: EMPTY_SET,
+  traceDownstream: EMPTY_SET,
   walkthroughNodeId: null
 });
 
@@ -59,7 +63,7 @@ export const CanvasNode: React.FC<NodeProps<GameNode>> = ({ id, data, selected }
   const project = useProjectStore(s => s.project);
   const edges = useProjectStore(s => {
     const active = s.project.canvases.find(c => c.id === s.project.activeCanvasId);
-    return active?.edges ?? [];
+    return active?.edges ?? EMPTY_EDGES;
   });
   const {
     openTableModal,
@@ -85,11 +89,7 @@ export const CanvasNode: React.FC<NodeProps<GameNode>> = ({ id, data, selected }
   const typeMeta = NODE_TYPE_META[effective.category] ?? NODE_TYPE_META.note;
   const statusMeta = DEV_STATUS_META[effective.status] ?? DEV_STATUS_META.draft;
 
-  const matchesView =
-    perspective === 'all' ||
-    (perspective === 'flow' && ['flow', 'quest', 'level', 'lore'].includes(effective.category)) ||
-    (perspective === 'ui' && ['ui', 'vfx_audio'].includes(effective.category)) ||
-    (perspective === 'data' && ['data_table', 'mechanic', 'character'].includes(effective.category));
+  const matchesView = matchesPerspective(effective.category, perspective);
 
   const isTraceRoot = traceNodeId === id;
   const isUpstream = traceUpstream.has(id);

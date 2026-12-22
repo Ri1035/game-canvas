@@ -186,17 +186,21 @@ export const PinnedCardsOverlay: React.FC<PinnedCardsOverlayProps> = ({
 
 interface WalkthroughOverlayProps {
   activeCanvas: CanvasPage;
+  allCanvases: CanvasPage[];
   historyIds: string[];
   onStepTo: (nodeId: string) => void;
   onStepBack: () => void;
+  onJumpCrossCanvas: (canvasId: string, nodeId: string) => void;
   onExit: () => void;
 }
 
 export const WalkthroughOverlay: React.FC<WalkthroughOverlayProps> = ({
   activeCanvas,
+  allCanvases,
   historyIds,
   onStepTo,
   onStepBack,
+  onJumpCrossCanvas,
   onExit
 }) => {
   if (historyIds.length === 0) return null;
@@ -207,6 +211,13 @@ export const WalkthroughOverlay: React.FC<WalkthroughOverlayProps> = ({
 
   const outgoing = activeCanvas.edges.filter(e => e.source === currentId);
   const firstMd = current.data.blocks.find(b => b.kind === 'markdown');
+  const resolvePortalSource = (node: GameNode) => {
+    if (!node.data.portalTarget) return null;
+    const srcCanvas = allCanvases.find(c => c.id === node.data.portalTarget?.canvasId);
+    const srcNode = srcCanvas?.nodes.find(n => n.id === node.data.portalTarget?.nodeId);
+    return srcCanvas && srcNode ? { srcCanvas, srcNode } : null;
+  };
+  const currentPortalSource = resolvePortalSource(current);
 
   return (
     <div className="absolute bottom-3 left-1/2 -translate-x-1/2 z-30 w-[calc(100%-24px)] max-w-[520px] rounded-2xl bg-white/95 dark:bg-[#161b22]/95 backdrop-blur border border-emerald-500/60 shadow-2xl p-3 text-xs space-y-2">
@@ -249,14 +260,29 @@ export const WalkthroughOverlay: React.FC<WalkthroughOverlayProps> = ({
 
       {/* Outgoing branch choices */}
       <div className="flex flex-wrap gap-1.5 pt-1">
+        {currentPortalSource && (
+          <button
+            type="button"
+            onClick={() => onJumpCrossCanvas(currentPortalSource.srcCanvas.id, currentPortalSource.srcNode.id)}
+            className="px-2.5 py-1.5 rounded-lg bg-indigo-600/15 hover:bg-indigo-600/30 border border-indigo-500/40 text-indigo-600 dark:text-indigo-300 font-medium flex items-center gap-1 whitespace-nowrap"
+          >
+            <span>跨画布跳源节点</span>
+            <ArrowRight className="w-3 h-3 shrink-0" />
+            <span className="font-mono">{currentPortalSource.srcNode.data.shortId}</span>
+            <span className="truncate max-w-[120px]">{currentPortalSource.srcCanvas.name}</span>
+          </button>
+        )}
         {outgoing.length === 0 ? (
-          <span className="text-[11px] text-amber-500 dark:text-amber-400 italic">
-            到达终点：当前节点无输出连线
-          </span>
+          !currentPortalSource && (
+            <span className="text-[11px] text-amber-500 dark:text-amber-400 italic">
+              到达终点：当前节点无输出连线
+            </span>
+          )
         ) : (
           outgoing.map(e => {
             const dst = nodeMap.get(e.target);
             if (!dst) return null;
+            const dstPortal = resolvePortalSource(dst);
             return (
               <button
                 key={e.id}
@@ -268,6 +294,9 @@ export const WalkthroughOverlay: React.FC<WalkthroughOverlayProps> = ({
                 <ArrowRight className="w-3 h-3 shrink-0" />
                 <span className="font-mono">{dst.data.shortId}</span>
                 <span className="truncate max-w-[140px]">{dst.data.title}</span>
+                {dstPortal && (
+                  <span className="px-1 rounded bg-indigo-500/20 text-indigo-400 text-[9px]">跨画布</span>
+                )}
               </button>
             );
           })

@@ -50,8 +50,9 @@ function formatStats(stats: PatchApplyStats): string {
   if (stats.deletedNodes) parts.push(`-${stats.deletedNodes} 节点`);
   if (stats.createdEdges) parts.push(`+${stats.createdEdges} 连线`);
   if (stats.deletedEdges) parts.push(`-${stats.deletedEdges} 连线`);
+  if (stats.skippedLocked) parts.push(`已跳过 ${stats.skippedLocked} 个红线节点`);
   if (stats.layouted) parts.push('已自动排版');
-  return parts.join(' · ');
+  return parts.join(' · ') || '无实际变更';
 }
 
 export const AssistantPanel: React.FC<AssistantPanelProps> = ({

@@ -4,7 +4,8 @@ import {
   buildTaskPromptMarkdown,
   extractJsonPatch,
   findFreeNodePosition,
-  lintProject
+  lintProject,
+  serializeCanvasContext
 } from '../services/canvasAgent';
 import { useProjectStore } from '../store/useProjectStore';
 import type { GameNode, ProjectData } from '../types/schema';
@@ -118,9 +119,63 @@ describe('locked red-line protection & TASK_PROMPT expansion', () => {
     });
     expect(stats.deletedNodes).toBe(0);
     expect(stats.updatedNodes).toBe(0);
+    expect(stats.skippedLocked).toBe(2);
     const remaining = useProjectStore.getState().project.canvases[0].nodes;
     expect(remaining).toHaveLength(1);
     expect(remaining[0].data.title).toBe('节点 MECH-01');
+  });
+
+  it('flags dangling @SHORT-ID refs while ignoring engine annotations, emails, and code spans', () => {
+    const project: ProjectData = {
+      version: '1.9',
+      name: '引用校验测试',
+      updatedAt: '2026-12-22T00:00:00.000Z',
+      activeCanvasId: 'c1',
+      canvases: [
+        {
+          id: 'c1',
+          name: '主画布',
+          nodes: [
+            makeNode('n1', 'MECH-01', 0, 0, {
+              locked: true,
+              blocks: [
+                {
+                  id: 'm1',
+                  kind: 'markdown',
+                  title: '规格',
+                  content: [
+                    '引用真实节点 @DATA-01 与失效节点 @DATA-99、@DATA-99:hp。',
+                    '忽略 Godot 注解 @export @onready 和邮箱 a@example.com。',
+                    '忽略行内代码 `@NOPE-01`。',
+                    '```gdscript',
+                    '# @FAKE-02',
+                    '```'
+                  ].join('\n')
+                },
+                {
+                  id: 't1',
+                  kind: 'table',
+                  title: '关联',
+                  columns: ['来源'],
+                  rows: [['@UI-07']]
+                }
+              ]
+            }),
+            makeNode('n2', 'DATA-01', 400, 0, { category: 'data_table' })
+          ],
+          edges: [{ id: 'e1', source: 'n1', target: 'n2' }]
+        }
+      ]
+    };
+
+    const issues = lintProject(project).filter(i => i.code === 'broken_ref');
+    expect(issues.map(i => i.message)).toEqual([
+      '引用了不存在的短 ID：@DATA-99',
+      '引用了不存在的短 ID：@UI-07'
+    ]);
+
+    const ctx = serializeCanvasContext(project, 'n1');
+    expect(ctx).toContain('locked=true');
   });
 
   it('expands proxy targets and @ref tables into TASK_PROMPT.md while omitting images', () => {

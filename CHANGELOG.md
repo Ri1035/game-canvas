@@ -2,6 +2,27 @@
 
 版本号严格采用两段格式（逢 10 进 1）：`v1.0` → `v1.1` → … → `v1.9` → `v2.0`。
 
+## v1.9 (2026-12-22)（未发行，待确认后打标发行）
+
+### 优化与重构
+- **服务层模块化拆分**：将原 851 行 `src/services/canvasAgent.ts` 拆分为 [src/services/patchParser.ts](src/services/patchParser.ts)（补丁协议、JSON 提取与系统提示词）、[src/services/projectLinter.ts](src/services/projectLinter.ts)（静态体检、上下文序列化与 `TASK_PROMPT` 导出）以及精简后的 [src/services/canvasAgent.ts](src/services/canvasAgent.ts)（380 行，避让落点与事务应用器，保留完整 re-export 兼容）。
+- **画布 Hook 抽离与渲染优化**：新增 [src/hooks/useCanvasPaste.ts](src/hooks/useCanvasPaste.ts) 抽离智能剪贴板粘贴逻辑；[src/App.tsx](src/App.tsx) 对 `CanvasNodeContext.Provider` 执行 `useMemo` 并复用模块级 `EMPTY_SET`（消除每次渲染的新对象/集合分配）；[src/components/CanvasNode.tsx](src/components/CanvasNode.tsx) 复用 `matchesPerspective` 与稳定 `EMPTY_EDGES` 引用。
+- **共享 Markdown 表格渲染**：在 [src/utils/markdownExporter.ts](src/utils/markdownExporter.ts) 导出 `renderMarkdownTable`（支持 `maxRows` 截断提示），由 `projectLinter.ts` 复用以消除重复转义代码。
+
+### 新增
+- **悬空 `@SHORT-ID` 引用体检**：[src/services/projectLinter.ts](src/services/projectLinter.ts) 新增 `broken_ref` 警告规则，自动忽略代码块、行内代码、邮箱及 Godot 等引擎注解（如 `@export` / `@onready`），在 `antagon-vs` 全部 4 份真实文档（30 个拆卡节点）上实测零误报。
+- **红线规格锁对助手可见**：`serializeCanvasContext` 新增 `locked=true` 与 `portalTo=<ID>` 标记，`AGENT_SYSTEM_PROMPT` 明确禁止改动锁定节点；`applyCanvasPatch` 新增 `skippedLocked` 统计并在 [src/components/AssistantPanel.tsx](src/components/AssistantPanel.tsx) 反馈跳过数量。
+- **流程推演跨画布衔接**：[src/components/ReviewOverlays.tsx](src/components/ReviewOverlays.tsx) 的 `WalkthroughOverlay` 在指向代理节点的出边上展示「跨画布」徽章，抵达代理节点时提供「跨画布跳源节点」按钮直达源画布节点。
+
+### 修复
+- **导出安全加固**：[src/utils/markdownExporter.ts](src/utils/markdownExporter.ts) 的 `makeUniqueFileName` 拦截并前缀化 Windows 保留设备名（`CON` / `PRN` / `AUX` / `NUL` / `COM1-9` / `LPT1-9`）；`toMermaidId` 额外规避 `subgraph`/`class`/`click`/`style`/`linkstyle` 保留字；`escapeMermaid` 转义 `|`、`` ` ``、`<`、`>`、`"` 与换行符。
+
+### 测试
+- 扩充 [src/__tests__/canvasAgent.test.ts](src/__tests__/canvasAgent.test.ts)（`skippedLocked`、`broken_ref` 正反例、`locked=true` 上下文输出）与 [src/__tests__/markdownSync.test.ts](src/__tests__/markdownSync.test.ts)（Windows 保留文件名、`toMermaidId`、`escapeMermaid` 与表格截断），Vitest 提升至 **5 文件 / 19 项全通**；Rust **8/8 全通**。
+
+### 变更
+- 升级应用与项目数据版本至 `v1.9`（`Cargo.toml` / `package.json` 机器清单因工具链 SemVer 限制记为 `1.9.0`）。
+
 ## v1.8 (2026-12-22)（未发行，待确认后打标发行）
 
 ### 修复

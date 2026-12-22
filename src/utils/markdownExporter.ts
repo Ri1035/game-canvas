@@ -16,8 +16,14 @@ function simpleHash(str: string): string {
   return (h >>> 0).toString(16);
 }
 
-function makeUniqueFileName(name: string, used: Set<string>): string {
-  const base = name.replace(/[<>:"/\\|?*\s]+/g, '_').replace(/^\.+|\.+$/g, '') || 'canvas';
+const WINDOWS_RESERVED_NAME = /^(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(\..*)?$/i;
+const MERMAID_RESERVED_IDS = new Set(['end', 'subgraph', 'class', 'click', 'style', 'linkstyle']);
+
+export function makeUniqueFileName(name: string, used: Set<string>): string {
+  let base = name.replace(/[<>:"/\\|?*\s]+/g, '_').replace(/^\.+|\.+$/g, '') || 'canvas';
+  if (WINDOWS_RESERVED_NAME.test(base)) {
+    base = `_${base}`;
+  }
   let candidate = `${base}.md`;
   let idx = 2;
   while (used.has(candidate.toLowerCase())) {
@@ -28,25 +34,37 @@ function makeUniqueFileName(name: string, used: Set<string>): string {
   return candidate;
 }
 
-function toMermaidId(shortId: string, fallback: string): string {
+export function toMermaidId(shortId: string, fallback: string): string {
   const cleaned = shortId.replace(/[^A-Za-z0-9_]/g, '_').replace(/^_+/, '');
   const base = cleaned || fallback.replace(/[^A-Za-z0-9_]/g, '_') || 'NODE';
-  if (/^[0-9]/.test(base) || base.toLowerCase() === 'end') {
+  if (/^[0-9]/.test(base) || MERMAID_RESERVED_IDS.has(base.toLowerCase())) {
     return `n_${base}`;
   }
   return base;
 }
 
-function escapeMermaid(text: string): string {
-  return text.replace(/"/g, "'").replace(/[\r\n]+/g, ' ');
+export function escapeMermaid(text: string): string {
+  return text
+    .replace(/"/g, "'")
+    .replace(/`/g, "'")
+    .replace(/\|/g, '/')
+    .replace(/</g, '＜')
+    .replace(/>/g, '＞')
+    .replace(/[\r\n]+/g, ' ')
+    .trim();
 }
 
-function renderTableMarkdown(columns: string[], rows: string[][]): string {
+export function renderMarkdownTable(columns: string[], rows: string[][], maxRows?: number): string {
   if (!columns.length) return '';
-  const safe = (v: string) => (v ?? '').replace(/\|/g, '\\|').replace(/\n/g, '<br>');
+  const safe = (v: string) => (v ?? '').replace(/\|/g, '\\|').replace(/\r?\n/g, '<br>');
   const header = `| ${columns.map(safe).join(' | ')} |`;
   const sep = `| ${columns.map(() => '---').join(' | ')} |`;
-  const body = rows.map(r => `| ${columns.map((_, i) => safe(r[i] ?? '')).join(' | ')} |`);
+  const limit = typeof maxRows === 'number' && maxRows > 0 ? maxRows : rows.length;
+  const shown = rows.slice(0, limit);
+  const body = shown.map(r => `| ${columns.map((_, i) => safe(r[i] ?? '')).join(' | ')} |`);
+  if (rows.length > limit) {
+    body.push(`| _...其余 ${rows.length - limit} 行见导出规格包_ |`);
+  }
   return [header, sep, ...body].join('\n');
 }
 
@@ -115,7 +133,7 @@ function buildNodeMarkdown(
       lines.push(block.content.trim() || '_（空文本）_', '');
     } else if (block.kind === 'table') {
       if (block.title) lines.push(`### ${block.title}`, '');
-      lines.push(renderTableMarkdown(block.columns, block.rows), '');
+      lines.push(renderMarkdownTable(block.columns, block.rows), '');
     }
     // Image blocks and filename placeholders are excluded from Markdown exports.
   });
