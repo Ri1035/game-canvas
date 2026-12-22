@@ -73,4 +73,15 @@
 
 ### 后续演进建议（v1.5+）
 - 按需执行 `npm run tauri:build` 产出 Windows 正式安装包并完成原生任务栏图标与文件弹窗验收。
-- 结合实际游戏策划项目反馈，按两段版本号（`v1.5` ~ `v1.9` → `v2.0`）持续迭代：Vite 分包优化、流式 SSE 输出、跨画布连线与自动保存节流等。
+- 完成真实桌面窗口交互验收（`npm run tauri:dev`）：原生目录选择、`assets/` 归档与重启后 `convertFileSrc` 回显、`exports/` 与 `.snapshots/` 读写、`pick_markdown_files` 多选、跨项目 `custom_templates.json` 持久化。
+- 使用真实本地/在线端点（Ollama / LM Studio / OpenAI 兼容 / DeepSeek）验证 Rust `reqwest` 代理与模型列表拉取。
+- 按需在开发机安装 `clippy`（`rustup component add clippy`）补齐 Rust 静态检查。
+- 窄屏布局细化：最小窗口宽度（`1024×680`）下同时开启分屏对照与流程推演时，将 `WalkthroughOverlay` 改为锚定画布主容器内底部，避免遮挡右侧检查器底边与画布右下角控件。
+- 结合实际游戏策划项目反馈，按两段版本号（`v1.5` ~ `v1.9` → `v2.0`）持续迭代：Vite 分包优化（当前 JS 主包约 `578 kB`）、流式 SSE 输出、跨画布直连线与自动保存节流等。
+
+## 5. 换设备交接检查表
+
+- **仓库基线**：`https://github.com/Ri1035/game-canvas.git`，分支 `main`，代码标签 `v1.4`（`1bb32f2`）。
+- **已验证（本地）**：`npm run build`（`tsc && vite build`）、`cargo test --manifest-path src-tauri/Cargo.toml`（6/6 通过，0 警告）、`ego-browser` 预览模式功能与 `1024×680` / `1280×720` 布局核查、全仓密钥与署名扫描。
+- **未在当前环境验收**：桌面壳交互实测（`tauri:dev`）、安装包构建（`tauri:build`）、真实模型接口联调、`cargo clippy`。
+- **仓库外需单独备份/重配**：`%APPDATA%\com.ri1035.koka.nodemap\`（`settings.json`、`ai_settings.json`、`custom_templates.json`）及用户游戏设定项目目录（`project.json`、`assets/`、`exports/`、`.snapshots/`）。

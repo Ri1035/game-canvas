@@ -99,6 +99,19 @@ npm run tauri:build
 └── CHANGELOG.md                     # 版本更新日志
 ```
 
+## 换设备接手清单
+
+- **仓库与分支**：`https://github.com/Ri1035/game-canvas.git`（分支 `main`，最新代码标签 `v1.4`）。
+- **新设备准备**：
+  1. 安装 Node.js `18+`；如需桌面端，再安装 Rust（`stable-x86_64-pc-windows-msvc`，确保 `%USERPROFILE%\.cargo\bin` 在 `PATH` 中）、VS C++ Build Tools（含 Windows SDK）及 WebView2 Runtime。
+  2. 执行 `git clone https://github.com/Ri1035/game-canvas.git`、`cd game-canvas`、`npm install`。
+  3. 冒烟检查：`npm run build` 与 `cargo test --manifest-path src-tauri/Cargo.toml`，确认通过后再运行 `npm run tauri:dev`（或仅前端预览 `npm run dev`）。
+- **不会随 Git 同步、需单独迁移或重新配置的本地数据**：
+  - 桌面端配置目录 `%APPDATA%\com.ri1035.koka.nodemap\`（由 `app_config_dir()` 管理）：`settings.json`（上次项目目录）、`ai_settings.json`（模型地址与 API Key）、`custom_templates.json`（跨项目自定义节点模版）。
+  - 你的游戏设定项目目录：`project.json`、`assets/`、`exports/`、`.snapshots/`。
+  - 浏览器预览模式（`npm run dev` / `npm run preview`）下的草稿与配置保存在当前浏览器站点的 `localStorage` 中。
+  - 构建与依赖产物（`node_modules/`、`dist/`、`src-tauri/target/`、`src-tauri/gen/schemas/`）在新设备按需重新生成即可。
+
 ## 许可
 
 本项目源码公开托管于 GitHub。

@@ -27,6 +27,9 @@
 ### 变更
 - 升级应用与项目数据版本至 `v1.4`（`Cargo.toml` / `package.json` 机器清单因工具链 SemVer 限制记为 `1.4.0`）。
 
+### 文档
+- 在 [README.md](README.md) 与 [docs/PLAN.md](docs/PLAN.md) 补充换设备接手清单、仓库外本地配置迁移说明（`settings.json`、`ai_settings.json`、`custom_templates.json` 与项目目录）及待验收事项；复核 `1024×680` / `1280×720` 窄屏工具栏与推演面板布局（代码与版本标签保持 `v1.4` 不变）。
+
 ## v1.3 (2026-12-22)
 
 ### 变更
