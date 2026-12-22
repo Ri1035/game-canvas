@@ -91,33 +91,36 @@
 - 卡片内 Markdown 渲染支持 `**加粗**`、`` `code` `` 与可点击 `@引用` 跨画布跳转；节点支持 `locked` 红线锁并在补丁引擎中受保护；`GlobalTableView` 放宽 `短 ID` 至 `w-32 whitespace-nowrap` 消除折行。
 - 抽离共用 `src/utils/clone.ts` 消除剩余 `JSON.parse(JSON.stringify)`；Vitest 扩展至 **4 文件 / 13 项全通**。
 
-### v1.8（已完成 · 未发行，待用户确认后打标发行）：分类精度修复、总表红线筛选排序与快捷键抽离
+### v1.8（已完成）：分类精度修复、总表红线筛选排序与快捷键抽离
 - 修复 `markdownImporter.ts` 无锚点拆卡优先级（先标题关键词再回退正文，并将 `【规格 · 待实现】`/`【规格 · 目标】` 识别为 `finalized`）。
 - `GlobalTableView.tsx` 新增红线角标、「仅红线」筛选、行内锁定开关与 4 列排序。
 - 抽离 `src/hooks/useCanvasShortcuts.ts`；新增 `storeAndTsv.test.ts` 与标题优先级回归测试（Vitest 共 **5 文件 / 17 项通过**）。
 
-### v1.9（已完成 · 未发行，待用户确认后打标发行）：服务与粘贴模块化、`broken_ref` 体检、跨画布推演与导出加固
+### v1.9（已完成）：服务与粘贴模块化、`broken_ref` 体检、跨画布推演与导出加固
 - 拆分 `canvasAgent.ts`（851 → 380 行）为 `patchParser.ts` / `projectLinter.ts` / `canvasAgent.ts`，抽离 `useCanvasPaste.ts` 并对 `CanvasNodeContext` 做 `useMemo` 复用。
 - 新增 `broken_ref` 悬空 `@SHORT-ID` 体检（忽略代码块与 `@export`/`@onready`），在 `antagon-vs` 真实文档实测零误报；`serializeCanvasContext` 标出 `locked=true` 与 `portalTo`，`applyCanvasPatch` 报告 `skippedLocked`。
 - `WalkthroughOverlay` 增加代理出边「跨画布」徽章与「跨画布跳源节点」按钮；`markdownExporter.ts` 共享 `renderMarkdownTable` 并加固 Windows 保留名与 Mermaid 特殊字符转义。
 - Vitest 扩充至 **5 文件 / 19 项全通**，Rust **8/8 全通**；`ego-browser` 实测 `1440×900` 跨画布推演跳转与 `1024×680` 窄屏无报错。
 
-### v2.0（已完成 · 未发行，待用户确认后打标发行）：打包瘦身修复、检查器拆分与跨画布反向引用
+### v2.0（已完成）：打包瘦身修复、检查器拆分与跨画布反向引用
 - 新增 `scripts/clean-dist.mjs` 挂载为 `prebuild`，规避 Node v24.13.0 Windows 中文路径下 `fs.rmSync` 静默跳过删除导致的 `dist/` 堆积（`44 文件 / 8.3 MB → 8 文件 / 675 KB`）。
 - 在 `src-tauri/Cargo.toml` 补齐 `[profile.release]` 体积优化（`opt-level = "s"`、`lto = true`、`codegen-units = 1`、`strip = true`）。
 - 拆分 `InspectorPanel.tsx`（639 → 485 行）与 `InspectorSubViews.tsx`（294 行）；在 `graphAnalysis.ts` 新增 `findReferencingPortals`，支持源节点查看「被以下画布代理引用」并一键跨画布跳转，删除被引用源节点时弹出失效代理警告。
 - Vitest 扩充至 **5 文件 / 20 项全通**，Rust **8/8 全通**；`ego-browser` 实测 `DATA-03 ↔ PTR-DATA-03` 双向跳转无误。
 
-### 后续演进建议（v2.1+）
-- 按明确约定：**不接入 CI，未经用户指令不创建发行标签 / Release / 安装包**。
-- 完成真实桌面窗口交互验收（`npm run tauri:dev`）：原生目录选择、`assets/` 归档与重启后 `convertFileSrc` 回显、`exports/` 与 `.snapshots/` 读写、`pick_markdown_files` 多选、跨项目 `custom_templates.json` 持久化、生产 CSP 实测。
-- 使用真实本地/在线端点（Ollama / LM Studio / OpenAI 兼容 / DeepSeek）验证 Rust `reqwest` 代理、模型列表拉取、SSE 流式传输与中途取消。
-- 视需要继续瘦身 `useProjectStore.ts`（899 行）或安装 `cargo clippy` 检查。
-- 待用户指令「发行」后再打标签、发布 GitHub Release 并执行 `npm run tauri:build` 正式打包。
+### v2.1（已发行）：默认引导展示项目与正式 Windows 打包发行
+- 新增 `src/templates/showcaseProject.ts` 并设为默认初始项目（3 画布 / 17 节点 / 14 连线 / 4 红线锁 / 2 跨画布代理，`0 错误 / 0 警告`，可自由编辑删除或一键切换「极简空白画布」）。
+- 使用定制矢量图标 `public/app-icon.svg` 与 `src-tauri/icons/icon.ico`（简体中文 NSIS `targets: ["nsis"]`）执行 `npm run tauri:build` 产出正式 Windows 安装包：**`2.65 MiB`**（`release/节点地图-KOKA_v2.1_x64-setup.exe`）与独立主程序 **`8.88 MiB`**（`release/节点地图-KOKA_v2.1.exe`），已同步上传至 GitHub Release `v2.1`。
+
+### 后续演进建议（v2.2+）
+- `@SHORT-ID:rowKey` 行级引用校验与表格主键重复体检。
+- 按增量变更单定向导出 `TASK_PROMPT.md` + 字符/Token 预估。
+- 真实模型端点联调（Ollama / LM Studio / OpenAI 兼容 / DeepSeek）验证 SSE 流式输出与 `cancel_ai_stream`。
+- 可选画布分组框（Group/Frame）与 `Ctrl+K` 命令面板升级。
 
 ## 5. 换设备交接检查表
 
-- **仓库基线**：`https://github.com/Ri1035/game-canvas.git`，分支 `main`，开发版 `v2.0`（已发行标签 `v1.7`）。
-- **已验证（本地）**：`npm test`（Vitest 5 文件 / 20 项通过）、`npm run build`（干净 `dist/` 8 文件 / `675 KB`，0 警告）、`cargo test --manifest-path src-tauri/Cargo.toml`（8/8 通过，0 警告）、`cargo build`（0 警告）、`ego-browser` 反向代理引用双向跳转核查。
-- **未在当前环境验收**：桌面壳交互实测（`tauri:dev` 及生产 CSP 校验）、安装包构建（`tauri:build` 及 release 实测体积）、真实模型接口联调、`cargo clippy`。
+- **仓库基线**：`https://github.com/Ri1035/game-canvas.git`，分支 `main`，已发行标签 `v2.1`。
+- **已验证（本地）**：`npm test`（Vitest 5 文件 / 21 项通过）、`npm run build`（干净 `dist/` 0 警告）、`cargo test --manifest-path src-tauri/Cargo.toml`（8/8 通过，0 警告）、`npm run tauri:build`（release 打包）。
+- **未在当前环境验收**：真实模型接口联调、`cargo clippy`（本机未安装）。
 - **仓库外需单独备份/重配**：`%APPDATA%\com.ri1035.koka.nodemap\`（`settings.json`、`ai_settings.json`、`custom_templates.json`）及用户游戏设定项目目录（`project.json`、`assets/`、`exports/`、`.snapshots/`）。

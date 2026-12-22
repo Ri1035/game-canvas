@@ -19,7 +19,7 @@ import {
   type NodeCategory,
   type ProjectData
 } from '../types/schema';
-import { createStarterProject, NODE_TEMPLATES } from '../templates/starterTemplates';
+import { createStarterProject, NODE_TEMPLATES, type ProjectTemplateId } from '../templates/starterTemplates';
 import { getLayoutedNodes } from '../utils/autoLayout';
 import { buildCustomTemplateFromNode } from '../services/templateStore';
 import { deepClone } from '../utils/clone';
@@ -70,7 +70,7 @@ interface ProjectStore {
   setTheme: (theme: 'dark' | 'light') => void;
   setProjectDir: (dir: string | null) => void;
   loadProjectData: (data: ProjectData, dir?: string | null) => void;
-  resetFromTemplate: (tpl: 'indie_std' | 'rpg' | 'blank') => void;
+  resetFromTemplate: (tpl: ProjectTemplateId) => void;
   setProjectName: (name: string) => void;
   markSaved: () => void;
   setCustomTemplates: (templates: CustomNodeTemplate[]) => void;
@@ -145,7 +145,7 @@ interface ProjectStore {
 const clone = <T,>(v: T): T => deepClone(v);
 
 export const useProjectStore = create<ProjectStore>((set, get) => ({
-  project: createStarterProject('indie_std'),
+  project: createStarterProject('showcase'),
   projectDir: null,
   theme: 'dark',
   selectedNodeId: null,

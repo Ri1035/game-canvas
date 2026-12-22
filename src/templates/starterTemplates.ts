@@ -1,4 +1,7 @@
 import { SCHEMA_VERSION, type ContentBlock, type NodeCategory, type ProjectData } from '../types/schema';
+import { createShowcaseProject } from './showcaseProject';
+
+export type ProjectTemplateId = 'showcase' | 'indie_std' | 'rpg' | 'blank';
 
 export interface NodeTemplateDef {
   id: string;
@@ -144,8 +147,12 @@ export const NODE_TEMPLATES: NodeTemplateDef[] = [
   }
 ];
 
-export function createStarterProject(template: 'indie_std' | 'rpg' | 'blank'): ProjectData {
+export function createStarterProject(template: ProjectTemplateId): ProjectData {
   const now = new Date().toISOString();
+
+  if (template === 'showcase') {
+    return createShowcaseProject(now);
+  }
 
   if (template === 'blank') {
     return {

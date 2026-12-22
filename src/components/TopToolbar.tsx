@@ -17,6 +17,7 @@ import {
 } from 'lucide-react';
 import { APP_VERSION } from '../types/schema';
 import { useProjectStore } from '../store/useProjectStore';
+import type { ProjectTemplateId } from '../templates/starterTemplates';
 
 interface TopToolbarProps {
   viewMode: 'canvas' | 'table';
@@ -135,7 +136,7 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
         <select
           defaultValue=""
           onChange={e => {
-            const v = e.target.value as 'indie_std' | 'rpg' | 'blank' | '';
+            const v = e.target.value as ProjectTemplateId | '';
             if (v) resetFromTemplate(v);
             e.target.value = '';
           }}
@@ -143,6 +144,7 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
           title="切换项目初始模版"
         >
           <option value="" disabled className="bg-white dark:bg-[#161b22] text-slate-500">项目模版...</option>
+          <option value="showcase" className="bg-white dark:bg-[#161b22] text-slate-800 dark:text-slate-100">引导示例：王国与恶魔</option>
           <option value="indie_std" className="bg-white dark:bg-[#161b22] text-slate-800 dark:text-slate-100">通用独立游戏骨架</option>
           <option value="rpg" className="bg-white dark:bg-[#161b22] text-slate-800 dark:text-slate-100">RPG / 剧情冒险模版</option>
           <option value="blank" className="bg-white dark:bg-[#161b22] text-slate-800 dark:text-slate-100">极简空白画布</option>

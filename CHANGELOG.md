@@ -2,7 +2,24 @@
 
 版本号严格采用两段格式（逢 10 进 1）：`v1.0` → `v1.1` → … → `v1.9` → `v2.0`。
 
-## v2.0 (2026-12-22)（未发行，待确认后打标发行）
+## v2.1 (2026-12-22)
+
+### 新增
+- **默认内置引导展示项目（可自由编辑/删除）**：新增 [src/templates/showcaseProject.ts](src/templates/showcaseProject.ts)，将战棋策略参考设定整理为随软件发行的默认引导项目（3 张画布 / 17 节点 / 14 连线 / 4 处红线锁 / 2 个跨画布代理与反向引用），移除失效图片占位并连通 `VFX-01`，**首次打开即呈 `0 错误 / 0 警告` 健康状态**。
+- 在 [src/components/TopToolbar.tsx](src/components/TopToolbar.tsx)「项目模版...」下拉菜单新增「引导示例：王国与恶魔」，用户可随时删除节点/画布或一键切换为「极简空白画布」（支持 `Ctrl+Z` 撤回）。
+
+### 测试
+- 在 [src/__tests__/storeAndTsv.test.ts](src/__tests__/storeAndTsv.test.ts) 新增引导示例零体检问题、切换空白与删画布测试，Vitest 提升至 **5 文件 / 21 项全通**；Rust **8/8 全通**。
+
+### 修复
+- 修复 Windows WiX MSI 默认 1252 英文编码页不兼容中文产品名 `节点地图-KOKA` 的打包错误（`LGHT0311`）：在 [src-tauri/tauri.conf.json](src-tauri/tauri.conf.json) 将 `bundle.targets` 切换为 `["nsis"]`，启用简体中文安装器（`SimpChinese`）并显式绑定定制图标 `icons/icon.ico`。
+- 调整 [src/templates/showcaseProject.ts](src/templates/showcaseProject.ts) 引导项目节点间距（`FLOW-01` `y: 40`、`UI-01` `y: 600`、`MECH-02` `y: 340`），消除加入提示段落后与下方卡片的重叠。
+
+### 变更
+- 升级应用与项目数据版本至 `v2.1`（`Cargo.toml` / `package.json` 机器清单因工具链 SemVer 限制记为 `2.1.0`）；[`.gitignore`](.gitignore) 新增忽略 `release/` 本地安装包目录。
+- **正式发行 `v2.1`**：实测产出 NSIS 安装包 **`2.65 MiB`**（`2,780,896` 字节）与独立主程序 **`8.88 MiB`**（`9,309,184` 字节），已复制至本地 `release/` 并上传至 GitHub Release `v2.1`。
+
+## v2.0 (2026-12-22)
 
 ### 修复
 - **根治 `dist/` 历史构建堆积问题**：排查发现 Node v24.13.0 在 Windows 中文目录路径下 `fs.rmSync({ recursive: true, force: true })` 会静默跳过删除（同时导致 Vite 6 默认 `emptyOutDir` 失效，堆积 44 个文件 / `8.3 MB`）。新增 [scripts/clean-dist.mjs](scripts/clean-dist.mjs)（基于 `readdirSync` / `unlinkSync` / `rmdirSync`）并在 [package.json](package.json) 挂载为 `prebuild`，同时在 [vite.config.ts](vite.config.ts) 显式声明 `emptyOutDir: true`。干净构建后 `dist/` 降至 **8 文件 / `675 KB`（`0.66 MB`）**，避免打包时误嵌入 `7.6 MB` 废文件。
@@ -20,7 +37,7 @@
 ### 变更
 - 按逢 10 进 1 规则升级应用与项目数据版本至 `v2.0`（`Cargo.toml` / `package.json` 机器清单因工具链 SemVer 限制记为 `2.0.0`）。
 
-## v1.9 (2026-12-22)（未发行，待确认后打标发行）
+## v1.9 (2026-12-22)
 
 ### 优化与重构
 - **服务层模块化拆分**：将原 851 行 `src/services/canvasAgent.ts` 拆分为 [src/services/patchParser.ts](src/services/patchParser.ts)（补丁协议、JSON 提取与系统提示词）、[src/services/projectLinter.ts](src/services/projectLinter.ts)（静态体检、上下文序列化与 `TASK_PROMPT` 导出）以及精简后的 [src/services/canvasAgent.ts](src/services/canvasAgent.ts)（380 行，避让落点与事务应用器，保留完整 re-export 兼容）。
@@ -41,7 +58,7 @@
 ### 变更
 - 升级应用与项目数据版本至 `v1.9`（`Cargo.toml` / `package.json` 机器清单因工具链 SemVer 限制记为 `1.9.0`）。
 
-## v1.8 (2026-12-22)（未发行，待确认后打标发行）
+## v1.8 (2026-12-22)
 
 ### 修复
 - 修复 [src/utils/markdownImporter.ts](src/utils/markdownImporter.ts) 无锚点拆卡时正文关键词干扰标题类型判断及 `【规格 · 待实现】` 被误判为草稿的问题：改为**优先匹配标题关键词再回退正文**，并将 `【规格 · 待实现】`/`【规格 · 目标】` 识别为 `finalized`、`【部分已实现】` 识别为 `in_progress`（`antagon-vs` 的 `03_战斗系统规格.md` 中 `3. 单位状态机`、`5. 技能系统`、`6. AI` 均已精准归类）。

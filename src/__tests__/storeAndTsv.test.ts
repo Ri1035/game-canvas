@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { parseTsvText } from '../components/TableModal';
+import { lintProject } from '../services/projectLinter';
+import { createStarterProject } from '../templates/starterTemplates';
 import { useProjectStore } from '../store/useProjectStore';
 
 describe('parseTsvText', () => {
@@ -42,5 +44,22 @@ describe('useProjectStore safety invariants', () => {
     useProjectStore.getState().undo();
     expect(useProjectStore.getState().project.canvases[0].nodes).toHaveLength(0);
     expect(useProjectStore.getState().selectedNodeId).toBeNull();
+  });
+
+  it('ships the default showcase project with zero lint issues and allows switching to blank or deleting', () => {
+    const showcase = createStarterProject('showcase');
+    expect(showcase.canvases).toHaveLength(3);
+    expect(lintProject(showcase)).toEqual([]);
+
+    const store = useProjectStore.getState();
+    store.loadProjectData(showcase);
+    store.resetFromTemplate('blank');
+    expect(useProjectStore.getState().project.canvases).toHaveLength(1);
+    expect(useProjectStore.getState().project.canvases[0].nodes).toHaveLength(0);
+
+    useProjectStore.getState().undo();
+    expect(useProjectStore.getState().project.canvases).toHaveLength(3);
+    useProjectStore.getState().deleteCanvas('c_lore');
+    expect(useProjectStore.getState().project.canvases).toHaveLength(2);
   });
 });

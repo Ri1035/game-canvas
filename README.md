@@ -9,7 +9,7 @@
 透明本地文件夹存储 · Markdown 双向同步 · 内置 SSE 流式智能助手 · 天然兼容 Git
 
 <p>
-  <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/版本-v2.0-6366f1?style=flat-square" alt="版本 v2.0" /></a>
+  <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/版本-v2.1-6366f1?style=flat-square" alt="版本 v2.1" /></a>
   <img src="https://img.shields.io/badge/Tauri-v2-24C8DB?style=flat-square&logo=tauri&logoColor=white" alt="Tauri v2" />
   <img src="https://img.shields.io/badge/Rust-2021-DEA584?style=flat-square&logo=rust&logoColor=black" alt="Rust" />
   <img src="https://img.shields.io/badge/React-18-61DAFB?style=flat-square&logo=react&logoColor=black" alt="React 18" />
@@ -129,7 +129,7 @@ npm run tauri:build
 <details>
 <summary><b>换设备接手清单（点击展开）</b></summary>
 
-- **仓库基线**：`https://github.com/Ri1035/game-canvas.git`（分支 `main`，开发版 `v2.0`，已发行标签 `v1.7`）。
+- **仓库基线**：`https://github.com/Ri1035/game-canvas.git`（分支 `main`，已发行标签 `v2.1`）。
 - **不会随 Git 同步、需单独迁移或重配的本地数据**：
   - 桌面端配置目录 `%APPDATA%\com.ri1035.koka.nodemap\`（`app_config_dir()`）：`settings.json`（上次项目目录）、`ai_settings.json`（模型地址与 API Key）、`custom_templates.json`（跨项目自定义节点模版）。
   - 你的游戏设定项目目录：`project.json`、`assets/`、`exports/`、`.snapshots/`。
@@ -189,10 +189,11 @@ npm run tauri:build
 | `v1.5` | 已完成 | SSE 流式对话输出、节流自动保存、Vite 6 分包优化与窄屏推演浮层修复 |
 | `v1.6` | 已完成 | Rust 模块化与单例连接池、SSE 后端取消、CSP 收紧、节点避让落点、Vitest 单测与表格/骨架排版修复 |
 | `v1.7` | 已发行 | 无锚点 MD 拆卡导入、JSON/CSV 表格往返、红线规格锁、MD 内联格式/`@引用`、`TASK_PROMPT` 展开代理与长代理 ID 修复 |
-| `v1.8` | 已完成（未发行） | 标题分类/状态优先级修复、总表红线筛选/角标/行内锁/排序、`useCanvasShortcuts` 抽离与 Vitest 扩充至 17 项 |
-| `v1.9` | 已完成（未发行） | 服务与粘贴逻辑模块化、悬空 `@引用` 体检、红线锁上下文/跳过统计、跨画布推演跳转、Mermaid/Windows 保留名加固与 Vitest 19 项 |
-| `v2.0` | 开发中（未发行） | 根治 `dist/` 堆积（`8.3 MB → 675 KB`）、Rust release 瘦身配置、拆分 `InspectorPanel`、源节点代理反向引用列表与删除提醒、Vitest 20 项 |
-| `v2.1+` | 规划中 | 桌面端真机验收、真实模型联调、可选 `cargo clippy` 与 `useProjectStore` 瘦身；确认发行时再打标打包 |
+| `v1.8` | 已完成 | 标题分类/状态优先级修复、总表红线筛选/角标/行内锁/排序、`useCanvasShortcuts` 抽离与 Vitest 扩充至 17 项 |
+| `v1.9` | 已完成 | 服务与粘贴逻辑模块化、悬空 `@引用` 体检、红线锁上下文/跳过统计、跨画布推演跳转、Mermaid/Windows 保留名加固与 Vitest 19 项 |
+| `v2.0` | 已完成 | 根治 `dist/` 堆积（`8.3 MB → 675 KB`）、Rust release 瘦身配置、拆分 `InspectorPanel`、源节点代理反向引用列表与删除提醒、Vitest 20 项 |
+| `v2.1` | 已发行 | 内置「王国与恶魔」引导展示项目为默认项目（可自由编辑/删除、`0 错误 / 0 警告`）、Vitest 21 项与 Windows 安装包正式发行 |
+| `v2.2+` | 规划中 | `@SHORT-ID:rowKey` 行级引用校验、增量变更 `TASK_PROMPT`、画布分组框、真实模型 SSE 联调与桌面长期使用打磨 |
 
 详细记录见 [CHANGELOG.md](CHANGELOG.md) 与 [docs/PLAN.md](docs/PLAN.md)。
 

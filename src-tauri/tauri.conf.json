@@ -11,7 +11,7 @@
   "app": {
     "windows": [
       {
-        "title": "节点地图-KOKA v2.0",
+        "title": "节点地图-KOKA v2.1",
         "width": 1440,
         "height": 900,
         "minWidth": 1024,
@@ -31,12 +31,18 @@
   },
   "bundle": {
     "active": true,
-    "targets": "all",
+    "targets": ["nsis"],
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",
       "icons/icon.png",
       "icons/icon.ico"
-    ]
+    ],
+    "windows": {
+      "nsis": {
+        "languages": ["SimpChinese"],
+        "installerIcon": "icons/icon.ico"
+      }
+    }
   }
 }
