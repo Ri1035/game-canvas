@@ -1,7 +1,7 @@
 import type { Node, Edge } from '@xyflow/react';
 
-export const APP_VERSION = 'v1.1';
-export const SCHEMA_VERSION = '1.1';
+export const APP_VERSION = 'v1.2';
+export const SCHEMA_VERSION = '1.2';
 
 export type NodeCategory =
   | 'flow'
@@ -145,6 +145,21 @@ export interface SnapshotMeta {
   label: string;
   createdAtMs: number;
   sizeBytes: number;
+}
+
+export interface CustomNodeTemplate {
+  id: string;
+  name: string;
+  category: NodeCategory;
+  title: string;
+  blocks: ContentBlock[];
+  ports: { side: 'in' | 'out'; label: string }[];
+  createdAt: string;
+}
+
+export interface ImportedMarkdownFile {
+  fileName: string;
+  content: string;
 }
 
 export interface ProjectData {

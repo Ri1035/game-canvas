@@ -6,7 +6,7 @@
 
 ## 版本与仓库
 
-- 当前版本：`v1.1`
+- 当前版本：`v1.2`
 - 版本规则：两段版本号，逢 10 进 1（`v1.0` → `v1.1` → … → `v1.9` → `v2.0`）
 - 变更日志：[CHANGELOG.md](CHANGELOG.md)
 - 开发路线图：[docs/PLAN.md](docs/PLAN.md)
@@ -23,7 +23,8 @@
   - Dagre 一键自动整理分层布局（支持 `Ctrl+Z` 一步撤回）
   - 默认左右通用连接点 + 自定义具名输入/输出口 + 关联节点一键平滑飞跃聚焦
   - `Ctrl+K` 全局搜索节点/正文/表格并跨画布跳转，右下角小地图与语义缩放 LOD
-- **Markdown 规格包导出**：一键导出 `INDEX.md`（含 Mermaid 拓扑图）、分画布 `.md`（含 `<!-- node:ID -->` 锚点与上下游关系）和增量变更单 `CHANGES.md`。
+- **Markdown 双向同步**：一键导出 `INDEX.md`（含 Mermaid 拓扑图）、分画布 `.md`（含 `<!-- node:ID -->` 锚点与上下游关系）和增量变更单 `CHANGES.md`；也支持通过「导入 MD」选择文件或粘贴文本反向同步回画布（保留原有坐标、端口与全部图片块，单步 `Ctrl+Z` 撤销）。
+- **自定义节点模版沉淀**：任意节点可一键「存为模版」，跨项目持久化在左侧「我的自定义模版」栏并支持随时复用或删除。
 - **内置智能助手与画布补丁引擎**：
   - 支持 **Ollama**、**LM Studio**、**OpenAI 兼容**、**DeepSeek** 预设，桌面端经由 Rust `reqwest` 转发避免 CORS；API Key 独立存于系统应用配置目录，绝不写入 `project.json`。
   - 标准化画布补丁协议（`create_nodes` / `update_nodes` / `delete_nodes` / `create_edges` / `delete_edges` / `auto_layout`），整批修改支持单步 `Ctrl+Z` 完全撤销。
@@ -78,10 +79,12 @@ npm run tauri:build
 │   ├── types/schema.ts              # 节点、块、端口、连线与项目数据结构
 │   ├── templates/starterTemplates.ts# 项目初始模版与节点快捷模版
 │   ├── utils/markdownExporter.ts    # Markdown + Mermaid + CHANGES 导出器
+│   ├── utils/markdownImporter.ts    # Markdown 反向解析与增量同步
 │   ├── utils/autoLayout.ts          # 基于 @dagrejs/dagre 的自动分层排版
 │   ├── services/
 │   │   ├── aiClient.ts              # OpenAI 兼容 / Ollama / LM Studio 客户端与独立配置
-│   │   └── canvasAgent.ts           # 画布补丁协议、静态体检与 TASK_PROMPT 导出
+│   │   ├── canvasAgent.ts           # 画布补丁协议、静态体检与 TASK_PROMPT 导出
+│   │   └── templateStore.ts         # 自定义节点模版构造（剥离图片块）
 │   ├── store/useProjectStore.ts     # Zustand 状态与单步撤销历史栈
 │   └── components/                  # 画布节点、宽屏表格弹窗、检查器、目录树、顶部工具栏
 ├── docs/PLAN.md                     # 产品规则与迭代路线图

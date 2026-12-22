@@ -1,6 +1,6 @@
 [package]
 name = "game-canvas"
-version = "1.1.0"
+version = "1.2.0"
 description = "Visual node-based game design desktop workspace"
 authors = ["Ri1035"]
 edition = "2021"

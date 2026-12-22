@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import {
   ArrowLeft,
   ArrowRight,
+  BookmarkPlus,
   Crosshair,
   FileText,
   Image as ImageIcon,
@@ -52,11 +53,14 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
     addPort,
     deletePort,
     updateEdge,
-    deleteEdge
+    deleteEdge,
+    saveNodeAsTemplate
   } = useProjectStore();
 
   const [newPortLabel, setNewPortLabel] = useState('');
   const [newPortSide, setNewPortSide] = useState<'in' | 'out'>('out');
+  const [savingTpl, setSavingTpl] = useState(false);
+  const [tplNameDraft, setTplNameDraft] = useState('');
 
   const activeCanvas = project.canvases.find(c => c.id === project.activeCanvasId);
   const selectedNode = activeCanvas?.nodes.find(n => n.id === selectedNodeId) ?? null;
@@ -200,14 +204,58 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
           title="短 ID（导出锚点）"
           className="w-28 px-2 py-0.5 rounded text-xs font-mono font-bold text-indigo-500 dark:text-indigo-400 bg-slate-100 dark:bg-[#0d1117] border border-slate-300 dark:border-slate-700 focus:outline-none focus:border-indigo-500"
         />
-        <button
-          type="button"
-          onClick={() => deleteNode(selectedNode.id)}
-          className="text-xs text-red-500 dark:text-red-400 hover:text-red-300 flex items-center gap-1"
-        >
-          <Trash2 className="w-3.5 h-3.5" /> 删除节点
-        </button>
+        <div className="flex items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={() => {
+              setTplNameDraft(data.title);
+              setSavingTpl(prev => !prev);
+            }}
+            className="text-xs text-amber-600 dark:text-amber-400 hover:underline flex items-center gap-1"
+            title="存为可复用的自定义模版（不含图片）"
+          >
+            <BookmarkPlus className="w-3.5 h-3.5" /> 存为模版
+          </button>
+          <button
+            type="button"
+            onClick={() => deleteNode(selectedNode.id)}
+            className="text-xs text-red-500 dark:text-red-400 hover:text-red-300 flex items-center gap-1"
+          >
+            <Trash2 className="w-3.5 h-3.5" /> 删除
+          </button>
+        </div>
       </div>
+
+      {savingTpl && (
+        <div className="flex gap-1.5 p-2 rounded-lg bg-amber-500/10 border border-amber-500/30">
+          <input
+            type="text"
+            autoFocus
+            value={tplNameDraft}
+            onChange={e => setTplNameDraft(e.target.value)}
+            placeholder="输入模版名称..."
+            className="flex-1 min-w-0 px-2 py-1 rounded text-xs bg-white dark:bg-[#0d1117] border border-slate-300 dark:border-slate-700 focus:outline-none focus:border-amber-500"
+            onKeyDown={async e => {
+              if (e.key === 'Enter') {
+                const tpl = await saveNodeAsTemplate(selectedNode.id, tplNameDraft);
+                if (tpl) onNotify(`已保存自定义模版：${tpl.name}`);
+                setSavingTpl(false);
+              }
+            }}
+          />
+          <button
+            type="button"
+            onClick={async () => {
+              const tpl = await saveNodeAsTemplate(selectedNode.id, tplNameDraft);
+              if (tpl) onNotify(`已保存自定义模版：${tpl.name}`);
+              setSavingTpl(false);
+            }}
+            className="px-2.5 py-1 rounded bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-semibold shrink-0"
+          >
+            保存
+          </button>
+        </div>
+      )}
 
       {/* Title & Metadata */}
       <div className="space-y-2.5">

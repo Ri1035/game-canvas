@@ -56,11 +56,11 @@ GameCanvas 是一款面向个人独立游戏策划与编码协作的可视化节
 - 新增 `src/services/canvasAgent.ts`：定义 `create_nodes` / `update_nodes` / `delete_nodes` / `create_edges` / `delete_edges` / `auto_layout` 协议，整批操作前单次 `pushHistory()`。
 - 右侧双标签升级（`属性检查` / `智能助手`），提供扩写选中节点、灵感批量建图、本地静态体检、体检修补、跨表数值验算、导出 `exports/TASK_PROMPT.md` 六项快捷入口。
 
-### v1.2（下一步）：Markdown 反向导回与自定义模版
-- 新增 `src/utils/markdownImporter.ts`：解析 `<!-- node:ID -->` 锚点并增量更新节点文本与表格（保留坐标与图片块），支持新节点追加与单步撤销。
-- 节点支持“存为自定义模版”，本地持久化到左侧模版栏并支持删除。
+### v1.2（已完成）：Markdown 反向导回与自定义模版
+- 新增 `src/utils/markdownImporter.ts`：解析 `<!-- node:ID -->` 锚点并增量更新节点文本与表格（严格保留坐标、端口与图片块），支持多选文件/粘贴预览、新节点追加与单步撤销。
+- 新增自定义节点模版沉淀（`src/services/templateStore.ts` + Rust 跨项目配置持久化），在左侧模版栏展示并支持删除。
 
-### v1.3：全局总表视图与跨画布引用
+### v1.3（下一步）：全局总表视图与跨画布引用
 - 顶部切换「画布视图 / 全局总表视图」，支持按类型、状态、画布筛选及批量编辑。
 - 表格列类型（文本/数字/标签）与单元格 `@引用` 选择器，支持点击跳转。
 - 跨画布代理节点（与源节点同步，双击跨画布跳转）。

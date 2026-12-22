@@ -11,6 +11,7 @@ import {
   EDGE_TEMPLATES,
   NODE_TYPE_META,
   type ContentBlock,
+  type CustomNodeTemplate,
   type CustomPort,
   type DevStatus,
   type GameEdge,
@@ -20,6 +21,8 @@ import {
 } from '../types/schema';
 import { createStarterProject, NODE_TEMPLATES } from '../templates/starterTemplates';
 import { getLayoutedNodes } from '../utils/autoLayout';
+import { buildCustomTemplateFromNode } from '../services/templateStore';
+import { fsAdapter } from '../adapters/fsAdapter';
 
 const uid = () => Math.random().toString(36).slice(2, 9);
 
@@ -61,6 +64,7 @@ interface ProjectStore {
   past: ProjectData[];
   future: ProjectData[];
   dirty: boolean;
+  customTemplates: CustomNodeTemplate[];
 
   setTheme: (theme: 'dark' | 'light') => void;
   setProjectDir: (dir: string | null) => void;
@@ -68,6 +72,10 @@ interface ProjectStore {
   resetFromTemplate: (tpl: 'indie_std' | 'rpg' | 'blank') => void;
   setProjectName: (name: string) => void;
   markSaved: () => void;
+  setCustomTemplates: (templates: CustomNodeTemplate[]) => void;
+  saveNodeAsTemplate: (nodeId: string, name: string) => Promise<CustomNodeTemplate | null>;
+  deleteCustomTemplate: (templateId: string) => Promise<void>;
+  addNodeFromCustomTemplate: (templateId: string, position?: { x: number; y: number }) => GameNode | null;
 
   // Undo / Redo (single-step atomic snapshots)
   pushHistory: () => void;
@@ -137,6 +145,7 @@ export const useProjectStore = create<ProjectStore>((set, get) => ({
   past: [],
   future: [],
   dirty: false,
+  customTemplates: [],
 
   setTheme: (theme) => {
     document.documentElement.classList.toggle('dark', theme === 'dark');
@@ -173,6 +182,66 @@ export const useProjectStore = create<ProjectStore>((set, get) => ({
     })),
 
   markSaved: () => set({ dirty: false }),
+
+  setCustomTemplates: (customTemplates) => set({ customTemplates }),
+
+  saveNodeAsTemplate: async (nodeId, name) => {
+    const s = get();
+    const active = s.project.canvases.find(c => c.id === s.project.activeCanvasId);
+    const node = active?.nodes.find(n => n.id === nodeId);
+    if (!node) return null;
+    const tpl = buildCustomTemplateFromNode(node, name);
+    const next = [tpl, ...s.customTemplates];
+    set({ customTemplates: next });
+    await fsAdapter.saveCustomTemplates(next);
+    return tpl;
+  },
+
+  deleteCustomTemplate: async (templateId) => {
+    const next = get().customTemplates.filter(t => t.id !== templateId);
+    set({ customTemplates: next });
+    await fsAdapter.saveCustomTemplates(next);
+  },
+
+  addNodeFromCustomTemplate: (templateId, position) => {
+    const s = get();
+    const tpl = s.customTemplates.find(t => t.id === templateId);
+    if (!tpl) return null;
+    s.pushHistory();
+    const shortId = nextShortId(s.project, tpl.category);
+    const activeCanvas = s.project.canvases.find(c => c.id === s.project.activeCanvasId);
+    const offset = (activeCanvas?.nodes.length ?? 0) * 24;
+    const freshBlocks = tpl.blocks.map(b => ({ ...(clone(b) as ContentBlock), id: uid() }));
+
+    const newNode: GameNode = {
+      id: `n_${uid()}`,
+      type: 'gameNode',
+      position: position ?? { x: 180 + offset, y: 120 + offset },
+      data: {
+        shortId,
+        title: tpl.title,
+        category: tpl.category,
+        status: 'draft',
+        blocks: freshBlocks,
+        ports: tpl.ports.map(p => ({ id: `p_${uid()}`, ...p })),
+        updatedAt: new Date().toISOString()
+      }
+    };
+
+    set(state => ({
+      project: {
+        ...state.project,
+        canvases: state.project.canvases.map(c =>
+          c.id === state.project.activeCanvasId ? { ...c, nodes: [...c.nodes, newNode] } : c
+        ),
+        updatedAt: new Date().toISOString()
+      },
+      selectedNodeId: newNode.id,
+      dirty: true
+    }));
+
+    return newNode;
+  },
 
   pushHistory: () =>
     set(s => ({

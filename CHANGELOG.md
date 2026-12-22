@@ -2,6 +2,24 @@
 
 版本号严格采用两段格式（逢 10 进 1）：`v1.0` → `v1.1` → … → `v1.9` → `v2.0`。
 
+## v1.2 (2026-12-22)
+
+### 新增
+- 新增 **Markdown 反向导回同步**（[src/utils/markdownImporter.ts](src/utils/markdownImporter.ts)）：
+  - 解析带 `<!-- node:ID -->` 锚点的 `.md` 文件（兼容多选文件与直接粘贴文本），还原标题、类型、状态、Markdown 块与 GFM 表格（正确反转义 `\|` 与 `<br>`）。
+  - 匹配已有 `shortId` 时增量更新文本块与表格块，**严格保留原有坐标、端口与全部图片块**；新节点按同名或当前画布自动追加。
+  - 导入前提供变更预览确认弹窗，执行前单次 `pushHistory()` 支持一步 `Ctrl+Z` 撤回。
+- 新增**自定义节点模版沉淀**（[src/services/templateStore.ts](src/services/templateStore.ts)）：
+  - 属性检查器新增「存为模版」，支持跨项目持久化（桌面端存 `app_config_dir()/custom_templates.json`，浏览器端存独立 `localStorage`），自动剥离图片块保持轻量。
+  - 左侧模版栏新增「我的自定义模版」分区，支持点击生成节点与悬停删除。
+- 新增 Rust 后端命令 `pick_markdown_files`、`load_custom_templates`、`save_custom_templates`（[src-tauri/src/lib.rs](src-tauri/src/lib.rs)），并在顶部工具栏新增「导入 MD」按钮。
+
+### 修复
+- 修复顶部工具栏增加「导入 MD」后在中等窗口宽度下按钮文字折行的问题（补齐 `whitespace-nowrap shrink-0` 并优化响应式收起断点）。
+
+### 变更
+- 升级应用与项目数据版本至 `v1.2`（`Cargo.toml` / `package.json` 机器清单因工具链 SemVer 限制记为 `1.2.0`）。
+
 ## v1.1 (2026-12-22)
 
 ### 新增

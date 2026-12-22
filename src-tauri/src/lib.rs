@@ -10,6 +10,7 @@ use tauri_plugin_dialog::DialogExt;
 
 const SETTINGS_FILE: &str = "settings.json";
 const AI_SETTINGS_FILE: &str = "ai_settings.json";
+const CUSTOM_TEMPLATES_FILE: &str = "custom_templates.json";
 const PROJECT_FILE: &str = "project.json";
 const ASSETS_DIR: &str = "assets";
 const EXPORTS_DIR: &str = "exports";
@@ -46,6 +47,13 @@ impl Default for AiSettings {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ChatMessage {
     pub role: String,
+    pub content: String,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ImportedMarkdownFile {
+    pub file_name: String,
     pub content: String,
 }
 
@@ -532,6 +540,54 @@ fn save_ai_settings(app: AppHandle, settings: AiSettings) -> Result<(), String> 
 }
 
 #[tauri::command]
+async fn pick_markdown_files(app: AppHandle) -> Result<Vec<ImportedMarkdownFile>, String> {
+    let (tx, rx) = std::sync::mpsc::channel();
+    app.dialog()
+        .file()
+        .set_title("选择要反向同步的 Markdown 文件")
+        .add_filter("Markdown", &["md", "markdown"])
+        .pick_files(move |files| {
+            let paths: Vec<PathBuf> = files
+                .unwrap_or_default()
+                .into_iter()
+                .filter_map(|f| f.into_path().ok())
+                .collect();
+            let _ = tx.send(paths);
+        });
+
+    let paths = tauri::async_runtime::spawn_blocking(move || rx.recv().ok().unwrap_or_default())
+        .await
+        .map_err(|e| format!("打开文件选择器失败: {e}"))?;
+
+    let mut result = Vec::with_capacity(paths.len());
+    for path in paths {
+        let file_name = path
+            .file_name()
+            .and_then(|s| s.to_str())
+            .unwrap_or("import.md")
+            .to_string();
+        let content =
+            fs::read_to_string(&path).map_err(|e| format!("读取 {file_name} 失败: {e}"))?;
+        result.push(ImportedMarkdownFile { file_name, content });
+    }
+    Ok(result)
+}
+
+#[tauri::command]
+fn load_custom_templates(app: AppHandle) -> String {
+    let Ok(path) = config_file_path(&app, CUSTOM_TEMPLATES_FILE) else {
+        return "[]".to_string();
+    };
+    fs::read_to_string(path).unwrap_or_else(|_| "[]".to_string())
+}
+
+#[tauri::command]
+fn save_custom_templates(app: AppHandle, json_string: String) -> Result<(), String> {
+    let path = config_file_path(&app, CUSTOM_TEMPLATES_FILE)?;
+    atomic_write_text(&path, &json_string)
+}
+
+#[tauri::command]
 async fn ai_list_models(base_url: String, api_key: String) -> Result<Vec<String>, String> {
     let url = normalize_openai_endpoint(&base_url, "models")?;
     let client = reqwest::Client::builder()
@@ -642,7 +698,10 @@ pub fn run() {
             load_ai_settings,
             save_ai_settings,
             ai_list_models,
-            ai_chat_completion
+            ai_chat_completion,
+            pick_markdown_files,
+            load_custom_templates,
+            save_custom_templates
         ])
         .run(tauri::generate_context!())
         .expect("error while running GameCanvas application");

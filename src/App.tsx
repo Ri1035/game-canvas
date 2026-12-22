@@ -10,7 +10,7 @@ import {
   type OnConnectStartParams
 } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
-import { History, Search, SlidersHorizontal, Wand2, X } from 'lucide-react';
+import { History, Search, SlidersHorizontal, Upload, Wand2, X } from 'lucide-react';
 import { CanvasNode, CanvasNodeContext } from './components/CanvasNode';
 import { SidebarTree } from './components/SidebarTree';
 import { InspectorPanel } from './components/InspectorPanel';
@@ -21,6 +21,11 @@ import { TableModal, parseTsvText } from './components/TableModal';
 import { useProjectStore, type ConnectOrigin } from './store/useProjectStore';
 import { fsAdapter } from './adapters/fsAdapter';
 import { buildAgentExportPackage } from './utils/markdownExporter';
+import {
+  applyMarkdownImport,
+  buildMarkdownImportPlan,
+  type MarkdownImportPlan
+} from './utils/markdownImporter';
 import { buildTaskPromptMarkdown, type LintIssue } from './services/canvasAgent';
 import {
   DEFAULT_AI_SETTINGS,
@@ -63,6 +68,7 @@ const CanvasWorkspace: React.FC = () => {
     applyAutoLayout,
     updateBlock,
     saveExportSnapshot,
+    setCustomTemplates,
     pushHistory,
     undo,
     redo
@@ -86,6 +92,9 @@ const CanvasWorkspace: React.FC = () => {
   const [rightPanelTab, setRightPanelTab] = useState<'inspector' | 'assistant'>('inspector');
   const [aiSettings, setAiSettings] = useState<AiSettings>(DEFAULT_AI_SETTINGS);
   const [aiSettingsOpen, setAiSettingsOpen] = useState(false);
+  const [importModalOpen, setImportModalOpen] = useState(false);
+  const [importPasteText, setImportPasteText] = useState('');
+  const [importPlan, setImportPlan] = useState<MarkdownImportPlan | null>(null);
   const [exportPreview, setExportPreview] = useState<{
     files: Record<string, string>;
     activeFile: string;
@@ -114,6 +123,9 @@ const CanvasWorkspace: React.FC = () => {
     loadAiSettings().then(s => {
       if (!cancelled) setAiSettings(s);
     });
+    fsAdapter.loadCustomTemplates().then(list => {
+      if (!cancelled) setCustomTemplates(list);
+    });
     (async () => {
       if (fsAdapter.isDesktop()) {
         const lastDir = await fsAdapter.getLastProjectDir();
@@ -138,7 +150,7 @@ const CanvasWorkspace: React.FC = () => {
     return () => {
       cancelled = true;
     };
-  }, [loadProjectData, setProjectDir, showToast]);
+  }, [loadProjectData, setCustomTemplates, setProjectDir, showToast]);
 
   // Fit viewport smoothly whenever active canvas changes
   useEffect(() => {
@@ -207,6 +219,48 @@ const CanvasWorkspace: React.FC = () => {
       showToast(`导出失败：${String(err)}`);
     }
   }, [markSaved, projectDir, saveExportSnapshot, showToast]);
+
+  const handleOpenImportModal = useCallback(() => {
+    setImportPasteText('');
+    setImportPlan(null);
+    setImportModalOpen(true);
+  }, []);
+
+  const handlePickMarkdownFiles = useCallback(async () => {
+    try {
+      const files = await fsAdapter.pickMarkdownFiles();
+      if (!files.length) return;
+      const plan = buildMarkdownImportPlan(files);
+      setImportPlan(plan);
+      if (plan.parsedNodes.length === 0) {
+        showToast('所选文件中未检测到 <!-- node:ID --> 锚点');
+      }
+    } catch (err) {
+      showToast(`读取 Markdown 失败：${String(err)}`);
+    }
+  }, [showToast]);
+
+  const handleParsePastedMarkdown = useCallback(() => {
+    if (!importPasteText.trim()) {
+      showToast('请先粘贴包含 <!-- node:ID --> 锚点的 Markdown 内容');
+      return;
+    }
+    const plan = buildMarkdownImportPlan([{ fileName: 'pasted.md', content: importPasteText }]);
+    setImportPlan(plan);
+    if (plan.parsedNodes.length === 0) {
+      showToast('未检测到 <!-- node:ID --> 锚点');
+    }
+  }, [importPasteText, showToast]);
+
+  const handleConfirmImport = useCallback(() => {
+    if (!importPlan) return;
+    const res = applyMarkdownImport(importPlan);
+    setImportModalOpen(false);
+    setImportPlan(null);
+    setImportPasteText('');
+    window.setTimeout(() => fitView({ padding: 0.16, duration: 280 }), 50);
+    showToast(`反向同步完成：更新 ${res.updated} 个 / 新增 ${res.added} 个（可 Ctrl+Z 撤销）`);
+  }, [fitView, importPlan, showToast]);
 
   const handleExportTaskPrompt = useCallback(async () => {
     try {
@@ -385,7 +439,7 @@ const CanvasWorkspace: React.FC = () => {
   // Smart Paste on empty canvas (image / TSV table / markdown text)
   useEffect(() => {
     const onPaste = (e: ClipboardEvent) => {
-      if (tableModalState || searchOpen || snapshotsOpen || exportPreview || aiSettingsOpen) return;
+      if (tableModalState || searchOpen || snapshotsOpen || exportPreview || aiSettingsOpen || importModalOpen) return;
       const target = e.target as HTMLElement | null;
       if (
         target &&
@@ -488,7 +542,7 @@ const CanvasWorkspace: React.FC = () => {
 
     window.addEventListener('paste', onPaste);
     return () => window.removeEventListener('paste', onPaste);
-  }, [addNodeWithBlock, aiSettingsOpen, exportPreview, projectDir, screenToFlowPosition, searchOpen, showToast, snapshotsOpen, tableModalState]);
+  }, [addNodeWithBlock, aiSettingsOpen, exportPreview, importModalOpen, projectDir, screenToFlowPosition, searchOpen, showToast, snapshotsOpen, tableModalState]);
 
   // Global keyboard shortcuts
   useEffect(() => {
@@ -503,6 +557,7 @@ const CanvasWorkspace: React.FC = () => {
         setSnapshotsOpen(false);
         setExportPreview(null);
         setAiSettingsOpen(false);
+        setImportModalOpen(false);
         return;
       }
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
@@ -591,6 +646,7 @@ const CanvasWorkspace: React.FC = () => {
           onToggleAssistant={() => setRightPanelTab(prev => (prev === 'assistant' ? 'inspector' : 'assistant'))}
           onSelectFolder={handleSelectFolder}
           onSaveProject={handleSaveProject}
+          onImportMarkdown={handleOpenImportModal}
           onExportMarkdown={handleExportMarkdown}
           onOpenSearch={() => setSearchOpen(true)}
           onAutoLayout={handleAutoLayout}
@@ -731,6 +787,94 @@ const CanvasWorkspace: React.FC = () => {
             onSave={handleSaveAiSettings}
             onClose={() => setAiSettingsOpen(false)}
           />
+        )}
+
+        {/* Markdown Reverse Import Modal */}
+        {importModalOpen && (
+          <div
+            className="fixed inset-0 z-50 bg-black/65 backdrop-blur-sm flex items-center justify-center p-4"
+            onClick={() => setImportModalOpen(false)}
+          >
+            <div
+              className="w-full max-w-2xl max-h-[85vh] rounded-2xl bg-white dark:bg-[#161b22] border border-slate-300 dark:border-slate-700 shadow-2xl flex flex-col overflow-hidden"
+              onClick={e => e.stopPropagation()}
+            >
+              <div className="px-5 py-3.5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between shrink-0">
+                <div>
+                  <h3 className="text-sm font-bold">从 Markdown 反向同步回画布</h3>
+                  <p className="text-[11px] text-slate-400 mt-0.5">
+                    解析 <code className="font-mono">&lt;!-- node:ID --&gt;</code> 锚点；匹配已有节点时保留坐标、端口与全部图片块，整批支持一步 Ctrl+Z 撤销。
+                  </p>
+                </div>
+                <button type="button" onClick={() => setImportModalOpen(false)} className="p-1.5 rounded hover:bg-slate-200 dark:hover:bg-slate-800">
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+              <div className="p-5 space-y-3 overflow-y-auto flex-1 text-xs">
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={handlePickMarkdownFiles}
+                    className="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white font-semibold flex items-center gap-1.5"
+                  >
+                    <Upload className="w-3.5 h-3.5" /> 选择本地 .md 文件（支持多选）
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleParsePastedMarkdown}
+                    className="px-3 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800"
+                  >
+                    解析下方粘贴内容
+                  </button>
+                </div>
+                <textarea
+                  rows={6}
+                  value={importPasteText}
+                  onChange={e => setImportPasteText(e.target.value)}
+                  placeholder="也可以直接在这里粘贴外部修改后的 Markdown 内容（需含 <!-- node:ID --> 锚点）..."
+                  className="w-full px-3 py-2 rounded-lg font-mono text-[11px] bg-slate-50 dark:bg-[#0d1117] border border-slate-300 dark:border-slate-700 focus:outline-none focus:border-indigo-500"
+                />
+                {importPlan && (
+                  <div className="rounded-xl p-3 bg-slate-50 dark:bg-[#0d1117] border border-slate-200 dark:border-slate-800 space-y-2">
+                    <div className="font-semibold text-slate-700 dark:text-slate-200">
+                      解析预览：将增量更新 <span className="text-indigo-500 dark:text-indigo-400">{importPlan.toUpdate.length}</span> 个节点，新增 <span className="text-emerald-500 dark:text-emerald-400">{importPlan.toAdd.length}</span> 个节点
+                    </div>
+                    <div className="max-h-40 overflow-y-auto space-y-1">
+                      {importPlan.toUpdate.map(n => (
+                        <div key={`upd_${n.shortId}`} className="flex items-center justify-between px-2 py-1 rounded bg-indigo-500/10 text-[11px]">
+                          <span className="truncate font-mono">[更新] {n.shortId} {n.title}</span>
+                          <span className="text-[10px] text-slate-400 shrink-0">{n.blocks.length} 块</span>
+                        </div>
+                      ))}
+                      {importPlan.toAdd.map(n => (
+                        <div key={`add_${n.shortId}`} className="flex items-center justify-between px-2 py-1 rounded bg-emerald-500/10 text-[11px]">
+                          <span className="truncate font-mono">[新增] {n.shortId} {n.title}</span>
+                          <span className="text-[10px] text-slate-400 shrink-0">{n.canvasName ?? '当前画布'}</span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
+              <div className="px-5 py-3 border-t border-slate-200 dark:border-slate-800 flex justify-end gap-2 bg-slate-50 dark:bg-[#0d1117] shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setImportModalOpen(false)}
+                  className="px-3.5 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 text-xs hover:bg-slate-200 dark:hover:bg-slate-800"
+                >
+                  取消
+                </button>
+                <button
+                  type="button"
+                  disabled={!importPlan || (importPlan.toUpdate.length === 0 && importPlan.toAdd.length === 0)}
+                  onClick={handleConfirmImport}
+                  className="px-4 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold disabled:opacity-45"
+                >
+                  确认同步回画布
+                </button>
+              </div>
+            </div>
+          </div>
         )}
 
         {/* Wide Table Editor Modal */}

@@ -1,5 +1,5 @@
 import { convertFileSrc, invoke, isTauri } from '@tauri-apps/api/core';
-import type { ImageBlock, ProjectData, SnapshotMeta } from '../types/schema';
+import type { CustomNodeTemplate, ImageBlock, ImportedMarkdownFile, ProjectData, SnapshotMeta } from '../types/schema';
 
 interface SaveAssetResponse {
   assetPath: string;
@@ -12,6 +12,7 @@ interface ExportResponse {
 }
 
 const LOCAL_STORAGE_KEY = 'game_design_canvas_project_v1';
+const LOCAL_TEMPLATES_KEY = 'game_canvas_custom_templates_v1';
 
 function stripEmbeddedDataUrlsForDisk(project: ProjectData): ProjectData {
   const cloned = JSON.parse(JSON.stringify(project)) as ProjectData;
@@ -181,5 +182,52 @@ export const fsAdapter = {
     const raw = await invoke<string>('read_snapshot', { dirPath, fileName });
     const parsed = JSON.parse(raw) as ProjectData;
     return hydrateProjectAssets(dirPath, parsed);
+  },
+
+  async pickMarkdownFiles(): Promise<ImportedMarkdownFile[]> {
+    if (isTauri()) {
+      return invoke<ImportedMarkdownFile[]>('pick_markdown_files');
+    }
+    return new Promise(resolve => {
+      const input = document.createElement('input');
+      input.type = 'file';
+      input.accept = '.md,.markdown,text/markdown,text/plain';
+      input.multiple = true;
+      input.onchange = async () => {
+        const files = Array.from(input.files ?? []);
+        const results: ImportedMarkdownFile[] = [];
+        for (const f of files) {
+          results.push({ fileName: f.name, content: await f.text() });
+        }
+        resolve(results);
+      };
+      input.oncancel = () => resolve([]);
+      input.click();
+    });
+  },
+
+  async loadCustomTemplates(): Promise<CustomNodeTemplate[]> {
+    try {
+      const raw = isTauri()
+        ? await invoke<string>('load_custom_templates')
+        : localStorage.getItem(LOCAL_TEMPLATES_KEY) ?? '[]';
+      const parsed = JSON.parse(raw);
+      return Array.isArray(parsed) ? (parsed as CustomNodeTemplate[]) : [];
+    } catch {
+      return [];
+    }
+  },
+
+  async saveCustomTemplates(templates: CustomNodeTemplate[]): Promise<void> {
+    const jsonString = JSON.stringify(templates, null, 2);
+    if (isTauri()) {
+      await invoke('save_custom_templates', { jsonString });
+      return;
+    }
+    try {
+      localStorage.setItem(LOCAL_TEMPLATES_KEY, jsonString);
+    } catch {
+      // Ignore storage errors in browser preview mode
+    }
   }
 };

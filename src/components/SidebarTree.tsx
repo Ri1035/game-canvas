@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { FolderTree, Layers, Plus, Trash2 } from 'lucide-react';
+import { Bookmark, FolderTree, Layers, Plus, Trash2 } from 'lucide-react';
 import { NODE_TYPE_META } from '../types/schema';
 import { NODE_TEMPLATES } from '../templates/starterTemplates';
 import { useProjectStore } from '../store/useProjectStore';
@@ -11,7 +11,10 @@ export const SidebarTree: React.FC = () => {
     addCanvas,
     renameCanvas,
     deleteCanvas,
-    addNodeFromTemplate
+    addNodeFromTemplate,
+    customTemplates,
+    addNodeFromCustomTemplate,
+    deleteCustomTemplate
   } = useProjectStore();
 
   const [editingCanvasId, setEditingCanvasId] = useState<string | null>(null);
@@ -123,6 +126,53 @@ export const SidebarTree: React.FC = () => {
               </button>
             );
           })}
+        </div>
+
+        {/* User-saved Custom Templates */}
+        <div className="mt-4 pt-3 border-t border-slate-200 dark:border-slate-800">
+          <div className="flex items-center gap-1.5 text-xs font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider mb-2">
+            <Bookmark className="w-3.5 h-3.5 text-amber-400" />
+            <span>我的自定义模版</span>
+          </div>
+          {customTemplates.length === 0 ? (
+            <div className="text-[11px] text-slate-400 leading-relaxed px-1">
+              选中任意节点并在右侧点击「存为模版」，即可跨项目复用。
+            </div>
+          ) : (
+            <div className="space-y-1.5">
+              {customTemplates.map(tpl => {
+                const meta = NODE_TYPE_META[tpl.category];
+                return (
+                  <div
+                    key={tpl.id}
+                    className="group w-full px-2.5 py-2 rounded-lg border border-slate-200 dark:border-slate-800 hover:border-amber-500/60 bg-slate-50 dark:bg-[#0d1117] hover:bg-amber-500/10 transition-all flex items-center justify-between gap-2"
+                  >
+                    <button
+                      type="button"
+                      onClick={() => addNodeFromCustomTemplate(tpl.id)}
+                      className="flex items-center gap-2 min-w-0 flex-1 text-left"
+                    >
+                      <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ backgroundColor: meta.color }} />
+                      <div className="min-w-0">
+                        <div className="text-xs font-medium text-slate-800 dark:text-slate-200 truncate">{tpl.name}</div>
+                        <div className="text-[10px] text-slate-400 truncate">
+                          {meta.prefix} · {tpl.blocks.length} 块 / {tpl.ports.length} 口
+                        </div>
+                      </div>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => deleteCustomTemplate(tpl.id)}
+                      className="opacity-0 group-hover:opacity-100 text-slate-400 hover:text-red-400 p-1 shrink-0"
+                      title="删除自定义模版"
+                    >
+                      <Trash2 className="w-3 h-3" />
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+          )}
         </div>
       </div>
     </aside>
