@@ -1,0 +1,185 @@
+import { convertFileSrc, invoke, isTauri } from '@tauri-apps/api/core';
+import type { ImageBlock, ProjectData, SnapshotMeta } from '../types/schema';
+
+interface SaveAssetResponse {
+  assetPath: string;
+  fullPath: string;
+}
+
+interface ExportResponse {
+  exportDir: string;
+  written: string[];
+}
+
+const LOCAL_STORAGE_KEY = 'game_design_canvas_project_v1';
+
+function stripEmbeddedDataUrlsForDisk(project: ProjectData): ProjectData {
+  const cloned = JSON.parse(JSON.stringify(project)) as ProjectData;
+  cloned.canvases.forEach(canvas => {
+    canvas.nodes.forEach(node => {
+      node.data.blocks = node.data.blocks.map(block => {
+        if (block.kind === 'image' && block.assetPath && block.src.startsWith('asset')) {
+          return { ...block, src: '' };
+        }
+        return block;
+      });
+    });
+  });
+  return cloned;
+}
+
+async function hydrateProjectAssets(dirPath: string, project: ProjectData): Promise<ProjectData> {
+  for (const canvas of project.canvases) {
+    for (const node of canvas.nodes) {
+      for (let i = 0; i < node.data.blocks.length; i++) {
+        const block = node.data.blocks[i];
+        if (block.kind !== 'image') continue;
+        const imgBlock = block as ImageBlock;
+        if (!imgBlock.assetPath) continue;
+        if (imgBlock.src && imgBlock.src.startsWith('data:')) continue;
+        try {
+          const fullPath = await invoke<string | null>('resolve_asset_path', {
+            dirPath,
+            assetPath: imgBlock.assetPath
+          });
+          if (fullPath) {
+            node.data.blocks[i] = { ...imgBlock, src: convertFileSrc(fullPath) };
+          }
+        } catch {
+          // Keep existing block metadata if asset file is missing
+        }
+      }
+    }
+  }
+  return project;
+}
+
+export const fsAdapter = {
+  isDesktop(): boolean {
+    return isTauri();
+  },
+
+  async getLastProjectDir(): Promise<string | null> {
+    if (!isTauri()) return null;
+    try {
+      return await invoke<string | null>('get_last_project_dir');
+    } catch {
+      return null;
+    }
+  },
+
+  async selectProjectDirectory(): Promise<string | null> {
+    if (!isTauri()) return null;
+    return invoke<string | null>('select_project_directory');
+  },
+
+  async loadProject(dirPath: string | null): Promise<ProjectData | null> {
+    if (isTauri() && dirPath) {
+      const raw = await invoke<string | null>('read_project', { dirPath });
+      if (!raw) return null;
+      const parsed = JSON.parse(raw) as ProjectData;
+      return hydrateProjectAssets(dirPath, parsed);
+    }
+    try {
+      const raw = localStorage.getItem(LOCAL_STORAGE_KEY);
+      return raw ? (JSON.parse(raw) as ProjectData) : null;
+    } catch {
+      return null;
+    }
+  },
+
+  async saveProject(dirPath: string | null, project: ProjectData): Promise<string> {
+    if (isTauri() && dirPath) {
+      const cleaned = stripEmbeddedDataUrlsForDisk(project);
+      const serialized = JSON.stringify(cleaned, null, 2);
+      return invoke<string>('write_project', { dirPath, jsonString: serialized });
+    }
+    const serialized = JSON.stringify(project, null, 2);
+    try {
+      localStorage.setItem(LOCAL_STORAGE_KEY, serialized);
+    } catch {
+      // Ignore storage quota errors in browser fallback
+    }
+    return '浏览器本地缓存 (localStorage)';
+  },
+
+  async saveImageAsset(
+    dirPath: string | null,
+    filename: string,
+    dataUrl: string
+  ): Promise<{ src: string; assetPath?: string; storedOnDisk: boolean }> {
+    if (isTauri() && dirPath) {
+      const res = await invoke<SaveAssetResponse>('save_asset', {
+        dirPath,
+        filename,
+        base64Data: dataUrl
+      });
+      return {
+        src: convertFileSrc(res.fullPath),
+        assetPath: res.assetPath,
+        storedOnDisk: true
+      };
+    }
+    return {
+      src: dataUrl,
+      assetPath: undefined,
+      storedOnDisk: false
+    };
+  },
+
+  async exportMarkdownPackage(
+    dirPath: string | null,
+    filesMap: Record<string, string>
+  ): Promise<{ mode: 'desktop' | 'browser'; location: string; count: number }> {
+    if (isTauri() && dirPath) {
+      const res = await invoke<ExportResponse>('export_files', {
+        dirPath,
+        filesMap
+      });
+      return {
+        mode: 'desktop',
+        location: res.exportDir,
+        count: res.written.length
+      };
+    }
+    const combined = Object.entries(filesMap)
+      .map(([name, content]) => `<!-- FILE: ${name} -->\n\n${content}`)
+      .join('\n\n---\n\n');
+    const blob = new Blob([combined], { type: 'text/markdown;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'game_canvas_export.md';
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    return {
+      mode: 'browser',
+      location: '已下载 game_canvas_export.md',
+      count: Object.keys(filesMap).length
+    };
+  },
+
+  async saveSnapshot(dirPath: string | null, label: string, project: ProjectData): Promise<SnapshotMeta | null> {
+    if (!isTauri() || !dirPath) return null;
+    const cleaned = stripEmbeddedDataUrlsForDisk(project);
+    return invoke<SnapshotMeta>('save_snapshot', {
+      dirPath,
+      label,
+      jsonString: JSON.stringify(cleaned, null, 2)
+    });
+  },
+
+  async listSnapshots(dirPath: string | null): Promise<SnapshotMeta[]> {
+    if (!isTauri() || !dirPath) return [];
+    return invoke<SnapshotMeta[]>('list_snapshots', { dirPath });
+  },
+
+  async restoreSnapshot(dirPath: string | null, fileName: string): Promise<ProjectData | null> {
+    if (!isTauri() || !dirPath) return null;
+    const raw = await invoke<string>('read_snapshot', { dirPath, fileName });
+    const parsed = JSON.parse(raw) as ProjectData;
+    return hydrateProjectAssets(dirPath, parsed);
+  }
+};

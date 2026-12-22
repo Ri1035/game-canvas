@@ -1,0 +1,130 @@
+import React, { useState } from 'react';
+import { FolderTree, Layers, Plus, Trash2 } from 'lucide-react';
+import { NODE_TYPE_META } from '../types/schema';
+import { NODE_TEMPLATES } from '../templates/starterTemplates';
+import { useProjectStore } from '../store/useProjectStore';
+
+export const SidebarTree: React.FC = () => {
+  const {
+    project,
+    setActiveCanvas,
+    addCanvas,
+    renameCanvas,
+    deleteCanvas,
+    addNodeFromTemplate
+  } = useProjectStore();
+
+  const [editingCanvasId, setEditingCanvasId] = useState<string | null>(null);
+  const [draftName, setDraftName] = useState('');
+
+  return (
+    <aside className="w-64 shrink-0 border-r border-slate-200 dark:border-slate-800 bg-white dark:bg-[#161b22] flex flex-col overflow-hidden">
+      {/* Multi-canvas directory tree */}
+      <div className="p-3 border-b border-slate-200 dark:border-slate-800">
+        <div className="flex items-center justify-between mb-2">
+          <div className="flex items-center gap-1.5 text-xs font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider">
+            <FolderTree className="w-3.5 h-3.5 text-indigo-400" />
+            <span>画布目录树</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => addCanvas()}
+            title="新建独立画布"
+            className="p-1 rounded hover:bg-slate-200 dark:hover:bg-slate-800 text-slate-400 hover:text-indigo-400"
+          >
+            <Plus className="w-3.5 h-3.5" />
+          </button>
+        </div>
+
+        <div className="space-y-1 max-h-56 overflow-y-auto">
+          {project.canvases.map(canvas => {
+            const active = canvas.id === project.activeCanvasId;
+            return (
+              <div
+                key={canvas.id}
+                onClick={() => setActiveCanvas(canvas.id)}
+                onDoubleClick={() => {
+                  setEditingCanvasId(canvas.id);
+                  setDraftName(canvas.name);
+                }}
+                className={`group flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs cursor-pointer transition-colors ${
+                  active
+                    ? 'bg-indigo-600/20 text-indigo-400 font-semibold border border-indigo-500/40'
+                    : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800/70'
+                }`}
+              >
+                {editingCanvasId === canvas.id ? (
+                  <input
+                    autoFocus
+                    type="text"
+                    value={draftName}
+                    onChange={e => setDraftName(e.target.value)}
+                    onBlur={() => {
+                      if (draftName.trim()) renameCanvas(canvas.id, draftName.trim());
+                      setEditingCanvasId(null);
+                    }}
+                    onKeyDown={e => {
+                      if (e.key === 'Enter') {
+                        if (draftName.trim()) renameCanvas(canvas.id, draftName.trim());
+                        setEditingCanvasId(null);
+                      }
+                    }}
+                    className="w-full bg-transparent focus:outline-none border-b border-indigo-400"
+                  />
+                ) : (
+                  <span className="truncate flex items-center gap-1.5">
+                    <Layers className="w-3 h-3 shrink-0 opacity-70" />
+                    {canvas.name}
+                  </span>
+                )}
+
+                <div className="flex items-center gap-1 shrink-0">
+                  <span className="text-[10px] font-mono opacity-60">{canvas.nodes.length}</span>
+                  {project.canvases.length > 1 && (
+                    <button
+                      type="button"
+                      onClick={e => {
+                        e.stopPropagation();
+                        deleteCanvas(canvas.id);
+                      }}
+                      className="opacity-0 group-hover:opacity-100 text-slate-400 hover:text-red-400 p-0.5"
+                      title="删除画布"
+                    >
+                      <Trash2 className="w-3 h-3" />
+                    </button>
+                  )}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* Node Templates Palette */}
+      <div className="p-3 flex-1 overflow-y-auto">
+        <div className="text-xs font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider mb-2">
+          节点快捷模版（点击添加）
+        </div>
+        <div className="space-y-1.5">
+          {NODE_TEMPLATES.map(tpl => {
+            const meta = NODE_TYPE_META[tpl.category];
+            return (
+              <button
+                key={tpl.id}
+                type="button"
+                onClick={() => addNodeFromTemplate(tpl.id)}
+                className="w-full px-2.5 py-2 rounded-lg border border-slate-200 dark:border-slate-800 hover:border-indigo-500/60 bg-slate-50 dark:bg-[#0d1117] hover:bg-indigo-500/10 text-left transition-all flex items-center gap-2"
+              >
+                <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ backgroundColor: meta.color }} />
+                <div className="min-w-0">
+                  <div className="text-xs font-medium text-slate-800 dark:text-slate-200 truncate">{tpl.name}</div>
+                  <div className="text-[10px] text-slate-400 truncate">{meta.prefix} · {meta.label}</div>
+                </div>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+    </aside>
+  );
+};

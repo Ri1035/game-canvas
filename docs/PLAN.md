@@ -1,0 +1,71 @@
+# GameCanvas 开发计划与架构文档
+
+## 1. 产品定位与核心规则
+
+GameCanvas 是一款面向个人独立游戏策划与编码协作的可视化节点式游戏策划桌面软件。使用透明本地目录（JSON + Markdown）管理全部策划资产，天然兼容 Git 同步。
+
+### 不可变更的产品规范
+
+1. **视觉与主题**：默认暗黑工作台风格，支持一键切换浅色模式。
+2. **10 种预设节点类型**（顶部色条与短 ID 前缀区分）：
+   `flow (FLOW)`、`ui (UI)`、`mechanic (MECH)`、`character (CHAR)`、`data_table (DATA)`、`lore (LORE)`、`level (LVL)`、`quest (QST)`、`vfx_audio (VFX)`、`note (NOTE)`。
+3. **5 态开发状态徽章**：`draft`（草稿）、`finalized`（已定稿）、`in_progress`（开发中）、`done`（已实现）、`rework`（待返工）。
+4. **节点内部自由块混排**：支持 Markdown 文本块、表格块、图片块自由增删。
+   - **表格块**：卡片内展示前 4 行摘要，双击弹出宽屏编辑器；支持 Excel / WPS / 飞书 Ctrl+V 粘贴、排序、筛选与列增删。
+   - **图片块**：支持剪贴板粘贴与上传，桌面端自动归档到本地 `assets/` 目录并通过 Tauri asset 协议加载（不将大图 base64 写入 `project.json`）；画布支持折叠与小/中/大尺寸切换；图片下方必带描述框（留空时占位显示原文件名）；**图片本身及占位文件名永不随 Markdown 导出**。
+5. **连线与端口**：不限连线类型，支持自由编辑文字标签与快捷连线模板；默认左右通用连接点 + 可添加具名输入/输出端口。
+6. **画布组织与导航**：左侧目录树管理多张独立画布；右下角小地图（Minimap）与语义缩放 LOD（缩远自动简化为大标题色块）。
+7. **本地存储布局**：用户自定义项目文件夹，透明存放 `project.json`、`assets/`、`exports/`、`.snapshots/`。
+8. **Markdown 导出协议**：生成 `INDEX.md`（全局索引 + Mermaid 拓扑图）、分画布 `.md`（`<!-- node:ID -->` 锚点、元数据、正文与表格）以及增量变更单 `CHANGES.md`。
+9. **安全与撤销护栏**：
+   - 前端所有磁盘读写经由 `src/adapters/fsAdapter.ts`，禁止前端组件直接访问文件系统。
+   - 所有批量修改画布操作（导入、自动布局、智能粘贴、批量指令等）必须在操作前调用单次 `pushHistory()`，保证一步 `Ctrl+Z` 完整撤回。
+   - API Key 等密钥永不写入 `project.json`。
+
+## 2. 技术选型与架构
+
+- **桌面运行时**：Tauri v2（Rust 后端 + 系统 WebView2），替代 Electron，安装包从 ~150MB 降至 ~10MB 级。
+- **前端界面**：React 18 + TypeScript + Vite 6 + `@xyflow/react` v12 + Zustand + Tailwind CSS + `@dagrejs/dagre`。
+- **数据适配层**：`src/adapters/fsAdapter.ts` 自动识别 Tauri v2 桌面壳与浏览器预览模式（`localStorage` 兜底）。
+
+### 复用开源方案选型记录
+
+- 节点画布：`@xyflow/react` v12（使用 `node.measured` 与 `screenToFlowPosition`）。
+- 自动分层布局：`@dagrejs/dagre` v2+/v3+（内置 TypeScript 类型，无需 `@types/dagre`）。
+- 桌面对话框与资源加载：`tauri-plugin-dialog` v2 + Tauri `protocol-asset`（配合运行时 `asset_protocol_scope().allow_directory()`）。
+- 图标与样式：`lucide-react` + Tailwind CSS（`class` 模式暗黑主题）。
+
+## 3. 版本号规范
+
+- 对外版本、Git 标签、Release、文档、界面及项目数据统一采用**两段版本号，逢 10 进 1**：
+  `v1.0` → `v1.1` → … → `v1.9` → `v2.0`，**禁止**出现 `v1.0.0`、`1.11.0` 等多段版本号。
+- 每次任务收尾前必须检查：构建/测试通过、Git 提交与远端推送同步、`CHANGELOG.md` 已记录变更。
+
+## 4. 迭代路线图
+
+### v1.0（当前里程碑）：Tauri v2 Rust 重构与交互基线
+- 完整切换至 Tauri v2 Rust 后端，移除 Electron 依赖与旧脚本。
+- 实现目录选择与记忆、原子写入 `project.json`、`assets/` 归档与安全协议加载、防路径穿越导出及 `.snapshots/` 后端接口。
+- 修复基线问题：边框配色优先级、TSV 粘贴裁切空白列、重名画布导出冲突、Mermaid 节点 ID 清洗、`onConnect` 虚线继承、切换画布自动 `fitView`、短 ID 编辑与端口对齐、SVG 图片粘贴解析。
+- 补齐交互手感：拖线到空白处速建节点并连线、Inspector/端口平滑飞跃聚焦、空白处 `Ctrl+V` 智能粘贴、Dagre 一键自动整理布局、图片预览小/中/大尺寸切换。
+- 建立公开 GitHub 仓库、`docs/PLAN.md`、`CHANGELOG.md` 与干净无水印的代码库。
+
+### v1.1（下一步）：内置模型助手与画布指令引擎
+- 新增 `src/services/aiClient.ts` 与设置弹窗：支持 OpenAI 兼容协议及 Ollama / LM Studio 预设，密钥仅存本地独立配置。
+- 新增 `src/services/canvasAgent.ts`：定义 `create_nodes` / `update_nodes` / `delete_nodes` / `create_edges` / `delete_edges` / `auto_layout` 协议，整批操作前单次 `pushHistory()`。
+- 右侧可切换助手面板，提供 5 项快捷工作流：选中节点扩写填表、一句话批量生成、逻辑体检修补、跨表数值验算、选区导出 `TASK_PROMPT.md`。
+
+### v1.2：Markdown 反向导回与自定义模版
+- 新增 `src/utils/markdownImporter.ts`：解析 `<!-- node:ID -->` 锚点并增量更新节点文本与表格（保留坐标与图片块），支持新节点追加与单步撤销。
+- 节点支持“存为自定义模版”，本地持久化到左侧模版栏并支持删除。
+
+### v1.3：全局总表视图与跨画布引用
+- 顶部切换「画布视图 / 全局总表视图」，支持按类型、状态、画布筛选及批量编辑。
+- 表格列类型（文本/数字/标签）与单元格 `@引用` 选择器，支持点击跳转。
+- 跨画布代理节点（与源节点同步，双击跨画布跳转）。
+
+### v1.4：专业审阅、推演与快照界面
+- 多视角滤镜（全部 / 流程 / UI / 数值）与上下游影响链高亮。
+- 悬浮钉选参考窗 / 双画布分屏。
+- 流程步进推演模式（Walkthrough）。
+- `.snapshots/` 命名快照管理 UI 与结构静态体检（孤岛、死胡同 UI、断链）。

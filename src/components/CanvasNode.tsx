@@ -1,0 +1,354 @@
+import React, { useEffect } from 'react';
+import { Handle, Position, useStore, useUpdateNodeInternals, type NodeProps } from '@xyflow/react';
+import {
+  ChevronDown,
+  ChevronRight,
+  Crosshair,
+  FileText,
+  Image as ImageIcon,
+  Maximize2,
+  Table2
+} from 'lucide-react';
+import { DEV_STATUS_META, NODE_TYPE_META, type GameNode, type ImagePreviewSize } from '../types/schema';
+import { useProjectStore } from '../store/useProjectStore';
+
+export interface CanvasNodeContextValue {
+  openTableModal: (nodeId: string, blockId: string) => void;
+  focusNode: (nodeId: string) => void;
+}
+
+export const CanvasNodeContext = React.createContext<CanvasNodeContextValue>({
+  openTableModal: () => {},
+  focusNode: () => {}
+});
+
+const IMAGE_SIZE_CLASSES: Record<ImagePreviewSize, string> = {
+  sm: 'max-h-24',
+  md: 'max-h-40',
+  lg: 'max-h-72'
+};
+
+const IMAGE_SIZE_LABELS: { key: ImagePreviewSize; label: string }[] = [
+  { key: 'sm', label: '小' },
+  { key: 'md', label: '中' },
+  { key: 'lg', label: '大' }
+];
+
+export const CanvasNode: React.FC<NodeProps<GameNode>> = ({ id, data, selected }) => {
+  const zoom = useStore(s => s.transform[2]);
+  const isZoomedOut = zoom < 0.45;
+  const updateNodeInternals = useUpdateNodeInternals();
+
+  const updateBlock = useProjectStore(s => s.updateBlock);
+  const edges = useProjectStore(s => {
+    const active = s.project.canvases.find(c => c.id === s.project.activeCanvasId);
+    return active?.edges ?? [];
+  });
+  const { openTableModal, focusNode } = React.useContext(CanvasNodeContext);
+
+  const typeMeta = NODE_TYPE_META[data.category] ?? NODE_TYPE_META.note;
+  const statusMeta = DEV_STATUS_META[data.status] ?? DEV_STATUS_META.draft;
+
+  const inPorts = data.ports.filter(p => p.side === 'in');
+  const outPorts = data.ports.filter(p => p.side === 'out');
+
+  useEffect(() => {
+    updateNodeInternals(id);
+  }, [id, isZoomedOut, data.ports.length, updateNodeInternals]);
+
+  return (
+    <div
+      className={`rounded-xl border transition-all shadow-lg select-none ${
+        selected
+          ? 'ring-2 ring-indigo-500 border-indigo-400'
+          : 'border-slate-300 dark:border-slate-700/80'
+      } bg-white dark:bg-[#161b22] text-slate-900 dark:text-slate-100`}
+      style={{ width: isZoomedOut ? 260 : 320 }}
+    >
+      {/* Default generic Left/Right handles */}
+      <Handle
+        type="target"
+        position={Position.Left}
+        id="default-in"
+        className="!w-3 !h-3 !bg-slate-400 !border-2 !border-[#0d1117]"
+        style={{ top: 24 }}
+      />
+      <Handle
+        type="source"
+        position={Position.Right}
+        id="default-out"
+        className="!w-3 !h-3 !bg-indigo-400 !border-2 !border-[#0d1117]"
+        style={{ top: 24 }}
+      />
+      {/* Keep custom port handles mounted while zoomed out so connected edges remain visible */}
+      {isZoomedOut &&
+        inPorts.map((p, idx) => (
+          <Handle
+            key={`lod-in-${p.id}`}
+            type="target"
+            position={Position.Left}
+            id={p.id}
+            className="!w-2 !h-2 !bg-cyan-400 !border !border-[#0d1117]"
+            style={{ top: 44 + idx * 12 }}
+          />
+        ))}
+      {isZoomedOut &&
+        outPorts.map((p, idx) => (
+          <Handle
+            key={`lod-out-${p.id}`}
+            type="source"
+            position={Position.Right}
+            id={p.id}
+            className="!w-2 !h-2 !bg-amber-400 !border !border-[#0d1117]"
+            style={{ top: 44 + idx * 12 }}
+          />
+        ))}
+
+      {/* Top semantic color strip */}
+      <div
+        className="h-1.5 rounded-t-xl w-full"
+        style={{ backgroundColor: typeMeta.color }}
+      />
+
+      {/* Header */}
+      <div className="px-3 py-2.5 border-b border-slate-200 dark:border-slate-800">
+        <div className="flex items-center justify-between gap-2 mb-1">
+          <span
+            className="text-[11px] font-mono font-bold px-1.5 py-0.5 rounded"
+            style={{ backgroundColor: typeMeta.badgeBg, color: typeMeta.color }}
+          >
+            {data.shortId}
+          </span>
+          <span
+            className="text-[11px] font-medium px-1.5 py-0.5 rounded"
+            style={{ backgroundColor: statusMeta.bg, color: statusMeta.color }}
+          >
+            {statusMeta.label}
+          </span>
+        </div>
+        <div
+          className={`font-bold leading-snug ${
+            isZoomedOut ? 'text-base py-1' : 'text-sm'
+          }`}
+        >
+          {data.title}
+        </div>
+        {isZoomedOut && (
+          <div className="text-xs text-slate-400 mt-1">
+            {typeMeta.label} · {data.blocks.length} 个内容块
+          </div>
+        )}
+      </div>
+
+      {/* Detailed blocks (hidden when zoomed out for clean LOD) */}
+      {!isZoomedOut && (
+        <>
+        <div className="p-2.5 space-y-2.5 max-h-[460px] overflow-y-auto overflow-x-hidden nodrag">
+          {data.blocks.length === 0 && (
+            <div className="text-xs text-slate-400 italic py-2 text-center">
+              空节点 · 在右侧属性面板添加文本、表格或图片
+            </div>
+          )}
+
+          {data.blocks.map(block => {
+            if (block.kind === 'markdown') {
+              return (
+                <div
+                  key={block.id}
+                  className="rounded-lg bg-slate-50 dark:bg-[#0d1117] border border-slate-200 dark:border-slate-800 p-2"
+                >
+                  <div className="flex items-center gap-1.5 text-[11px] text-slate-400 mb-1 font-medium">
+                    <FileText className="w-3 h-3" />
+                    <span>{block.title || 'Markdown 文本'}</span>
+                  </div>
+                  <div className="text-xs whitespace-pre-wrap text-slate-700 dark:text-slate-300 line-clamp-5 leading-relaxed">
+                    {block.content || '（点击右侧面板编辑内容）'}
+                  </div>
+                </div>
+              );
+            }
+
+            if (block.kind === 'table') {
+              const previewRows = block.rows.slice(0, 4);
+              return (
+                <div
+                  key={block.id}
+                  onDoubleClick={() => openTableModal(id, block.id)}
+                  className="rounded-lg bg-slate-50 dark:bg-[#0d1117] border border-slate-200 dark:border-slate-800 overflow-hidden cursor-pointer hover:border-indigo-500/70 transition-colors"
+                  title="双击进入宽屏表格编辑"
+                >
+                  <div className="flex items-center justify-between px-2 py-1.5 bg-slate-100 dark:bg-[#1c222d] border-b border-slate-200 dark:border-slate-800">
+                    <div className="flex items-center gap-1.5 text-[11px] font-semibold text-slate-600 dark:text-slate-300">
+                      <Table2 className="w-3 h-3 text-cyan-400" />
+                      <span>{block.title}</span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        openTableModal(id, block.id);
+                      }}
+                      className="text-[10px] text-indigo-400 hover:text-indigo-300 flex items-center gap-0.5"
+                    >
+                      <Maximize2 className="w-2.5 h-2.5" />
+                      宽屏编辑
+                    </button>
+                  </div>
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-[11px] border-collapse">
+                      <thead>
+                        <tr className="border-b border-slate-200 dark:border-slate-800 text-slate-500 dark:text-slate-400">
+                          {block.columns.slice(0, 4).map((col, ci) => (
+                            <th key={ci} className="text-left px-2 py-1 font-medium truncate max-w-[80px]">
+                              {col}
+                            </th>
+                          ))}
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {previewRows.map((row, ri) => (
+                          <tr key={ri} className="border-b last:border-b-0 border-slate-200/70 dark:border-slate-800/70">
+                            {block.columns.slice(0, 4).map((_, ci) => (
+                              <td key={ci} className="px-2 py-1 text-slate-700 dark:text-slate-300 truncate max-w-[80px]">
+                                {row[ci] ?? ''}
+                              </td>
+                            ))}
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                  {block.rows.length > 4 && (
+                    <div className="text-[10px] text-center py-1 text-slate-400 bg-slate-100/70 dark:bg-[#1c222d]/60">
+                      共 {block.rows.length} 行 · 双击查看全部
+                    </div>
+                  )}
+                </div>
+              );
+            }
+
+            const sizeKey: ImagePreviewSize = block.previewSize ?? 'md';
+            return (
+              <div
+                key={block.id}
+                className="rounded-lg bg-slate-50 dark:bg-[#0d1117] border border-slate-200 dark:border-slate-800 p-2 space-y-1.5"
+              >
+                <div className="flex items-center justify-between gap-1 text-[11px] text-slate-400">
+                  <button
+                    type="button"
+                    onClick={() => updateBlock(id, block.id, { collapsed: !block.collapsed })}
+                    className="flex items-center gap-1 hover:text-slate-200 min-w-0"
+                  >
+                    {block.collapsed ? <ChevronRight className="w-3 h-3 shrink-0" /> : <ChevronDown className="w-3 h-3 shrink-0" />}
+                    <ImageIcon className="w-3 h-3 text-pink-400 shrink-0" />
+                    <span className="truncate max-w-[125px]">{block.filename}</span>
+                  </button>
+                  <div className="flex items-center gap-1 shrink-0">
+                    {!block.collapsed && (
+                      <div className="flex items-center rounded border border-slate-300 dark:border-slate-700 overflow-hidden">
+                        {IMAGE_SIZE_LABELS.map(item => (
+                          <button
+                            key={item.key}
+                            type="button"
+                            onClick={() => updateBlock(id, block.id, { previewSize: item.key })}
+                            className={`px-1 py-0 text-[9px] leading-4 ${
+                              sizeKey === item.key
+                                ? 'bg-indigo-600 text-white'
+                                : 'text-slate-400 hover:bg-slate-200 dark:hover:bg-slate-800'
+                            }`}
+                            title={`图片预览尺寸：${item.label}`}
+                          >
+                            {item.label}
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                    <span className="text-[9px] text-slate-500">不导出</span>
+                  </div>
+                </div>
+                {!block.collapsed && (
+                  block.src ? (
+                    <img
+                      src={block.src}
+                      alt={block.description || block.filename}
+                      className={`w-full ${IMAGE_SIZE_CLASSES[sizeKey]} object-contain rounded bg-black/20`}
+                    />
+                  ) : (
+                    <div className="text-[10px] text-center py-3 rounded bg-slate-200/60 dark:bg-slate-900/60 text-slate-400">
+                      {block.assetPath ? `未加载本地资源：${block.assetPath}` : '暂无图片预览'}
+                    </div>
+                  )
+                )}
+                <input
+                  type="text"
+                  value={block.description}
+                  onChange={e => updateBlock(id, block.id, { description: e.target.value })}
+                  placeholder={block.filename}
+                  className="w-full text-[11px] px-2 py-1 rounded bg-white dark:bg-[#161b22] border border-slate-300 dark:border-slate-700 text-slate-800 dark:text-slate-200 placeholder:text-slate-400 focus:outline-none focus:border-indigo-500"
+                />
+              </div>
+            );
+          })}
+
+        </div>
+
+        {/* Custom named ports rendered outside scroll container so handles sit cleanly on card border */}
+        {(inPorts.length > 0 || outPorts.length > 0) && (
+          <div className="px-2.5 py-2 border-t border-slate-200 dark:border-slate-800 space-y-1 nodrag">
+            {inPorts.map(p => {
+              const connected = edges.find(e => e.target === id && e.targetHandle === p.id);
+              return (
+                <div key={p.id} className="relative flex items-center justify-between text-[11px] text-cyan-500 dark:text-cyan-400 pl-2">
+                  <Handle
+                    type="target"
+                    position={Position.Left}
+                    id={p.id}
+                    className="!w-2.5 !h-2.5 !bg-cyan-400 !border !border-[#0d1117]"
+                    style={{ left: -18 }}
+                  />
+                  <span className="truncate">← {p.label}</span>
+                  {connected && (
+                    <button
+                      type="button"
+                      onClick={() => focusNode(connected.source)}
+                      className="text-slate-400 hover:text-cyan-400 p-0.5"
+                      title="跳转到上游节点"
+                    >
+                      <Crosshair className="w-3 h-3" />
+                    </button>
+                  )}
+                </div>
+              );
+            })}
+            {outPorts.map(p => {
+              const connected = edges.find(e => e.source === id && e.sourceHandle === p.id);
+              return (
+                <div key={p.id} className="relative flex items-center justify-between text-[11px] text-amber-500 dark:text-amber-400 pr-2">
+                  {connected ? (
+                    <button
+                      type="button"
+                      onClick={() => focusNode(connected.target)}
+                      className="text-slate-400 hover:text-amber-400 p-0.5"
+                      title="跳转到下游节点"
+                    >
+                      <Crosshair className="w-3 h-3" />
+                    </button>
+                  ) : <span />}
+                  <span className="truncate">{p.label} →</span>
+                  <Handle
+                    type="source"
+                    position={Position.Right}
+                    id={p.id}
+                    className="!w-2.5 !h-2.5 !bg-amber-400 !border !border-[#0d1117]"
+                    style={{ right: -18 }}
+                  />
+                </div>
+              );
+            })}
+          </div>
+        )}
+        </>
+      )}
+    </div>
+  );
+};

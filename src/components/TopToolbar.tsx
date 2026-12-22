@@ -1,0 +1,177 @@
+import React from 'react';
+import {
+  FileDown,
+  FolderOpen,
+  History,
+  LayoutGrid,
+  Moon,
+  Redo2,
+  Save,
+  Search,
+  Sun,
+  Undo2
+} from 'lucide-react';
+import { APP_VERSION } from '../types/schema';
+import { useProjectStore } from '../store/useProjectStore';
+
+interface TopToolbarProps {
+  onSelectFolder: () => void;
+  onSaveProject: () => void;
+  onExportMarkdown: () => void;
+  onOpenSearch: () => void;
+  onAutoLayout: () => void;
+  onOpenSnapshots: () => void;
+}
+
+export const TopToolbar: React.FC<TopToolbarProps> = ({
+  onSelectFolder,
+  onSaveProject,
+  onExportMarkdown,
+  onOpenSearch,
+  onAutoLayout,
+  onOpenSnapshots
+}) => {
+  const {
+    project,
+    projectDir,
+    theme,
+    dirty,
+    past,
+    future,
+    setTheme,
+    setProjectName,
+    resetFromTemplate,
+    undo,
+    redo
+  } = useProjectStore();
+
+  return (
+    <header className="h-12 shrink-0 px-3 border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-[#161b22] flex items-center justify-between gap-2">
+      <div className="flex items-center gap-2 min-w-0">
+        <div className="w-7 h-7 rounded-lg bg-gradient-to-br from-indigo-500 to-cyan-500 text-white font-bold text-xs flex items-center justify-center shrink-0">
+          GC
+        </div>
+        <input
+          type="text"
+          value={project.name}
+          onChange={e => setProjectName(e.target.value)}
+          className="text-sm font-bold bg-transparent border-b border-transparent focus:border-indigo-500 focus:outline-none truncate w-44"
+        />
+        <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-slate-200 dark:bg-slate-800 text-slate-600 dark:text-slate-300 shrink-0">
+          {APP_VERSION}
+        </span>
+        {dirty && <span className="text-[10px] px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-500 dark:text-amber-400 shrink-0">未保存</span>}
+        {projectDir && (
+          <span className="hidden xl:inline text-[11px] font-mono text-slate-400 truncate max-w-[200px]" title={projectDir}>
+            {projectDir}
+          </span>
+        )}
+      </div>
+
+      <div className="flex items-center gap-1.5">
+        <button
+          type="button"
+          onClick={onOpenSearch}
+          className="px-2.5 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-xs flex items-center gap-1.5 text-slate-600 dark:text-slate-300"
+          title="全局搜索跳转 (Ctrl+K)"
+        >
+          <Search className="w-3.5 h-3.5" />
+          <span className="hidden sm:inline">搜索</span>
+          <kbd className="text-[10px] font-mono opacity-60">Ctrl+K</kbd>
+        </button>
+
+        <button
+          type="button"
+          onClick={onAutoLayout}
+          className="px-2 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-xs flex items-center gap-1 text-slate-600 dark:text-slate-300"
+          title="一键自动整理布局（可 Ctrl+Z 撤销）"
+        >
+          <LayoutGrid className="w-3.5 h-3.5 text-cyan-500 dark:text-cyan-400" />
+          <span className="hidden lg:inline">自动排版</span>
+        </button>
+
+        <select
+          defaultValue=""
+          onChange={e => {
+            const v = e.target.value as 'indie_std' | 'rpg' | 'blank' | '';
+            if (v) resetFromTemplate(v);
+            e.target.value = '';
+          }}
+          className="px-2 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#161b22] text-xs text-slate-700 dark:text-slate-200 focus:outline-none"
+          title="切换项目初始模版"
+        >
+          <option value="" disabled className="bg-white dark:bg-[#161b22] text-slate-500">项目模版...</option>
+          <option value="indie_std" className="bg-white dark:bg-[#161b22] text-slate-800 dark:text-slate-100">通用独立游戏骨架</option>
+          <option value="rpg" className="bg-white dark:bg-[#161b22] text-slate-800 dark:text-slate-100">RPG / 剧情冒险模版</option>
+          <option value="blank" className="bg-white dark:bg-[#161b22] text-slate-800 dark:text-slate-100">极简空白画布</option>
+        </select>
+
+        <button
+          type="button"
+          onClick={undo}
+          disabled={!past.length}
+          className="p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-35"
+          title="撤销 (Ctrl+Z)"
+        >
+          <Undo2 className="w-4 h-4" />
+        </button>
+        <button
+          type="button"
+          onClick={redo}
+          disabled={!future.length}
+          className="p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-35"
+          title="重做 (Ctrl+Y)"
+        >
+          <Redo2 className="w-4 h-4" />
+        </button>
+
+        <button
+          type="button"
+          onClick={onOpenSnapshots}
+          className="p-1.5 rounded-lg border border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800"
+          title="版本快照 (.snapshots)"
+        >
+          <History className="w-3.5 h-3.5 text-purple-500 dark:text-purple-400" />
+        </button>
+
+        <button
+          type="button"
+          onClick={onSelectFolder}
+          className="px-2 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-xs flex items-center gap-1"
+          title="选择自定义本地项目路径"
+        >
+          <FolderOpen className="w-3.5 h-3.5 text-amber-500 dark:text-amber-400" />
+          <span className="hidden md:inline">目录</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={onSaveProject}
+          className="px-2 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-xs flex items-center gap-1"
+          title="保存项目 (Ctrl+S)"
+        >
+          <Save className="w-3.5 h-3.5 text-emerald-500 dark:text-emerald-400" />
+          <span className="hidden md:inline">保存</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={onExportMarkdown}
+          className="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold flex items-center gap-1.5 shadow"
+        >
+          <FileDown className="w-3.5 h-3.5" />
+          <span>导出 MD</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}
+          className="p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800"
+          title="切换暗黑 / 浅色主题"
+        >
+          {theme === 'dark' ? <Sun className="w-4 h-4 text-amber-400" /> : <Moon className="w-4 h-4 text-indigo-500" />}
+        </button>
+      </div>
+    </header>
+  );
+};

@@ -1,0 +1,86 @@
+# GameCanvas · 游戏设定画布
+
+面向独立游戏策划与编码协作的可视化节点设定桌面软件，采用 **Tauri v2（Rust）+ React 18 + TypeScript + `@xyflow/react` v12** 构建。
+
+所有策划数据以透明本地文件夹存储，天然兼容 Git 版本管理与外部工具读写。
+
+## 版本与仓库
+
+- 当前版本：`v1.0`
+- 版本规则：两段版本号，逢 10 进 1（`v1.0` → `v1.1` → … → `v1.9` → `v2.0`）
+- 变更日志：[CHANGELOG.md](CHANGELOG.md)
+- 开发路线图：[docs/PLAN.md](docs/PLAN.md)
+
+## 核心功能
+
+- **多画布目录树**：左侧管理多张独立画布（新建、双击重命名、删除、切换并自动居中视图）。
+- **10 种预设节点与自由块混排**：支持 `FLOW / UI / MECH / CHAR / DATA / LORE / LVL / QST / VFX / NOTE` 10 类节点与 5 态开发徽章，节点内可自由混排 **Markdown 文本块**、**表格块**、**图片块**。
+- **宽屏表格编辑**：节点内展示前 4 行摘要，双击弹出宽屏编辑器，支持从 **Excel / WPS / 飞书直接 `Ctrl+V` 粘贴**（保留空列）、列排序、关键词筛选与行列增删。
+- **图片专属规则**：支持剪贴板粘贴与本地上传，桌面端自动归档至 `assets/` 并通过 Tauri asset 协议加载（不将大图 base64 写入 `project.json`）；支持折叠、小/中/大尺寸切换；下方必带描述框（留空时占位显示原文件名），**图片本身与占位名均不随 Markdown 导出**。
+- **高效画布交互**：
+  - 拖线到空白处松手弹出快捷菜单速建节点并自动连线
+  - 空白处 `Ctrl+V` 智能粘贴（图片 / TSV 表格 / 文本）
+  - Dagre 一键自动整理分层布局（支持 `Ctrl+Z` 一步撤回）
+  - 默认左右通用连接点 + 自定义具名输入/输出口 + 关联节点一键平滑飞跃聚焦
+  - `Ctrl+K` 全局搜索节点/正文/表格并跨画布跳转，右下角小地图与语义缩放 LOD
+- **Markdown 规格包导出**：一键导出 `INDEX.md`（含 Mermaid 拓扑图）、分画布 `.md`（含 `<!-- node:ID -->` 锚点与上下游关系）和增量变更单 `CHANGES.md`。
+- **单步撤销与双主题**：`Ctrl+Z` / `Ctrl+Y` 撤销重做，默认暗黑工作台与一键浅色切换。
+
+## 本地项目目录结构
+
+```text
+<你的游戏项目目录>/
+├── project.json     # 画布、节点、连线与表格数据
+├── assets/          # 粘贴或上传的本地参考图片
+├── exports/         # 导出的 Markdown 规格包与增量变更单
+└── .snapshots/      # 项目历史快照
+```
+
+## 快速启动
+
+### 环境要求
+
+- Node.js `18+`（npm）
+- 仅运行浏览器预览无需 Rust；运行桌面端需安装 Rust（`stable-x86_64-pc-windows-msvc`）、VS C++ Build Tools 与系统 WebView2。
+
+### 常用命令
+
+```powershell
+# 安装前端依赖
+npm install
+
+# 方式 A：启动 Tauri v2 桌面端开发模式（支持本地目录读写、assets 归档与记住上次目录）
+npm run tauri:dev
+
+# 方式 B：浏览器快速预览（使用 localStorage 兜底）
+npm run dev
+
+# 前端类型检查与构建
+npm run build
+
+# Rust 后端测试
+cargo test --manifest-path src-tauri/Cargo.toml
+
+# 打包桌面端安装包
+npm run tauri:build
+```
+
+## 代码结构
+
+```text
+├── src-tauri/                       # Tauri v2 Rust 后端（目录记忆、原子读写、安全路径校验、asset 协议、快照）
+├── src/
+│   ├── adapters/fsAdapter.ts        # 桌面壳（Tauri v2）/ 浏览器预览双模式适配层
+│   ├── types/schema.ts              # 节点、块、端口、连线与项目数据结构
+│   ├── templates/starterTemplates.ts# 项目初始模版与节点快捷模版
+│   ├── utils/markdownExporter.ts    # Markdown + Mermaid + CHANGES 导出器
+│   ├── utils/autoLayout.ts          # 基于 @dagrejs/dagre 的自动分层排版
+│   ├── store/useProjectStore.ts     # Zustand 状态与单步撤销历史栈
+│   └── components/                  # 画布节点、宽屏表格弹窗、检查器、目录树、顶部工具栏
+├── docs/PLAN.md                     # 产品规则与迭代路线图
+└── CHANGELOG.md                     # 版本更新日志
+```
+
+## 许可
+
+本项目源码公开托管于 GitHub。

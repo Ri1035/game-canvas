@@ -1,0 +1,227 @@
+import {
+  DEV_STATUS_META,
+  NODE_TYPE_META,
+  type CanvasPage,
+  type ExportSnapshotEntry,
+  type GameNode,
+  type ProjectData
+} from '../types/schema';
+
+function simpleHash(str: string): string {
+  let h = 2166136261;
+  for (let i = 0; i < str.length; i++) {
+    h ^= str.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return (h >>> 0).toString(16);
+}
+
+function makeUniqueFileName(name: string, used: Set<string>): string {
+  const base = name.replace(/[<>:"/\\|?*\s]+/g, '_').replace(/^\.+|\.+$/g, '') || 'canvas';
+  let candidate = `${base}.md`;
+  let idx = 2;
+  while (used.has(candidate.toLowerCase())) {
+    candidate = `${base}_${idx}.md`;
+    idx += 1;
+  }
+  used.add(candidate.toLowerCase());
+  return candidate;
+}
+
+function toMermaidId(shortId: string, fallback: string): string {
+  const cleaned = shortId.replace(/[^A-Za-z0-9_]/g, '_').replace(/^_+/, '');
+  const base = cleaned || fallback.replace(/[^A-Za-z0-9_]/g, '_') || 'NODE';
+  if (/^[0-9]/.test(base) || base.toLowerCase() === 'end') {
+    return `n_${base}`;
+  }
+  return base;
+}
+
+function escapeMermaid(text: string): string {
+  return text.replace(/"/g, "'").replace(/[\r\n]+/g, ' ');
+}
+
+function renderTableMarkdown(columns: string[], rows: string[][]): string {
+  if (!columns.length) return '';
+  const safe = (v: string) => (v ?? '').replace(/\|/g, '\\|').replace(/\n/g, '<br>');
+  const header = `| ${columns.map(safe).join(' | ')} |`;
+  const sep = `| ${columns.map(() => '---').join(' | ')} |`;
+  const body = rows.map(r => `| ${columns.map((_, i) => safe(r[i] ?? '')).join(' | ')} |`);
+  return [header, sep, ...body].join('\n');
+}
+
+function buildNodeMarkdown(
+  node: GameNode,
+  canvas: CanvasPage,
+  nodeMap: Map<string, GameNode>
+): string {
+  const { shortId, title, category, status, blocks } = node.data;
+  const typeLabel = NODE_TYPE_META[category]?.label ?? category;
+  const statusLabel = DEV_STATUS_META[status]?.label ?? status;
+
+  const incoming = canvas.edges
+    .filter(e => e.target === node.id)
+    .map(e => {
+      const src = nodeMap.get(e.source);
+      const lbl = e.label ? ` (${String(e.label)})` : '';
+      return src ? `${src.data.shortId} ${src.data.title}${lbl}` : e.source;
+    });
+
+  const outgoing = canvas.edges
+    .filter(e => e.source === node.id)
+    .map(e => {
+      const dst = nodeMap.get(e.target);
+      const lbl = e.label ? ` (${String(e.label)})` : '';
+      return dst ? `${dst.data.shortId} ${dst.data.title}${lbl}` : e.target;
+    });
+
+  const lines: string[] = [
+    `<!-- node:${shortId} -->`,
+    `## [${shortId}] ${title}`,
+    '',
+    `- **ID**: \`${shortId}\``,
+    `- **Type**: ${typeLabel}`,
+    `- **Status**: ${statusLabel}`,
+    `- **Canvas**: ${canvas.name}`,
+    `- **Inputs**: ${incoming.length ? incoming.join(' ; ') : 'None'}`,
+    `- **Outputs**: ${outgoing.length ? outgoing.join(' ; ') : 'None'}`,
+    ''
+  ];
+
+  blocks.forEach(block => {
+    if (block.kind === 'markdown') {
+      if (block.title) lines.push(`### ${block.title}`, '');
+      lines.push(block.content.trim() || '_（空文本）_', '');
+    } else if (block.kind === 'table') {
+      if (block.title) lines.push(`### ${block.title}`, '');
+      lines.push(renderTableMarkdown(block.columns, block.rows), '');
+    }
+    // Image blocks and filename placeholders are excluded from Markdown exports.
+  });
+
+  return lines.join('\n').trim();
+}
+
+export interface AgentExportResult {
+  files: Record<string, string>;
+  newSnapshot: Record<string, ExportSnapshotEntry>;
+  changedSummary: { added: string[]; modified: string[]; removed: string[] };
+}
+
+export function buildAgentExportPackage(project: ProjectData): AgentExportResult {
+  const files: Record<string, string> = {};
+  const newSnapshot: Record<string, ExportSnapshotEntry> = {};
+  const usedFileNames = new Set<string>(['index.md', 'changes.md']);
+
+  const indexLines: string[] = [
+    `# ${project.name} — 规格索引 (INDEX)`,
+    '',
+    `- **Version**: ${project.version}`,
+    `- **ExportedAt**: ${new Date().toISOString()}`,
+    `- **Canvases**: ${project.canvases.length}`,
+    '',
+    '## 画布文件清单',
+    ''
+  ];
+
+  project.canvases.forEach(canvas => {
+    const fileName = makeUniqueFileName(canvas.name, usedFileNames);
+    indexLines.push(`- \`${fileName}\` — ${canvas.name}（${canvas.nodes.length} 个节点，${canvas.edges.length} 条连线）`);
+
+    const nodeMap = new Map<string, GameNode>(canvas.nodes.map(n => [n.id, n]));
+    const mermaidIdMap = new Map<string, string>();
+    const usedMermaidIds = new Set<string>();
+
+    canvas.nodes.forEach(n => {
+      let mid = toMermaidId(n.data.shortId, n.id);
+      let suffix = 2;
+      while (usedMermaidIds.has(mid)) {
+        mid = `${toMermaidId(n.data.shortId, n.id)}_${suffix}`;
+        suffix += 1;
+      }
+      usedMermaidIds.add(mid);
+      mermaidIdMap.set(n.id, mid);
+    });
+
+    const mermaidLines: string[] = ['```mermaid', 'flowchart LR'];
+    canvas.nodes.forEach(n => {
+      const mid = mermaidIdMap.get(n.id) ?? n.id;
+      mermaidLines.push(`  ${mid}["${escapeMermaid(`${n.data.shortId}: ${n.data.title}`)}"]`);
+    });
+    canvas.edges.forEach(e => {
+      const s = nodeMap.get(e.source);
+      const t = nodeMap.get(e.target);
+      if (!s || !t) return;
+      const sm = mermaidIdMap.get(s.id) ?? s.id;
+      const tm = mermaidIdMap.get(t.id) ?? t.id;
+      const arrow = e.data?.dashed ? '-.->' : '-->';
+      const lbl = e.label ? `|"${escapeMermaid(String(e.label))}"|` : '';
+      mermaidLines.push(`  ${sm} ${arrow}${lbl} ${tm}`);
+    });
+    mermaidLines.push('```');
+
+    const canvasSections: string[] = [
+      `# ${canvas.name}`,
+      '',
+      '## 拓扑关系图 (Mermaid)',
+      '',
+      ...mermaidLines,
+      ''
+    ];
+
+    canvas.nodes.forEach(node => {
+      const md = buildNodeMarkdown(node, canvas, nodeMap);
+      canvasSections.push(md, '');
+      newSnapshot[node.data.shortId] = {
+        shortId: node.data.shortId,
+        title: node.data.title,
+        canvasName: canvas.name,
+        hash: simpleHash(md)
+      };
+    });
+
+    files[fileName] = canvasSections.join('\n').trim() + '\n';
+
+    indexLines.push('', `### ${canvas.name} 拓扑`, '', ...mermaidLines, '');
+  });
+
+  const prev = project.lastExportSnapshot ?? {};
+  const added: string[] = [];
+  const modified: string[] = [];
+  const removed: string[] = [];
+
+  for (const [id, entry] of Object.entries(newSnapshot)) {
+    if (!prev[id]) {
+      added.push(`- [新增] \`${id}\` ${entry.title}（${entry.canvasName}）`);
+    } else if (prev[id].hash !== entry.hash) {
+      modified.push(`- [修改] \`${id}\` ${entry.title}（${entry.canvasName}）`);
+    }
+  }
+  for (const [id, entry] of Object.entries(prev)) {
+    if (!newSnapshot[id]) {
+      removed.push(`- [删除] \`${id}\` ${entry.title}（原所在：${entry.canvasName}）`);
+    }
+  }
+
+  const changesLines: string[] = [
+    '# 增量变更单 (CHANGES)',
+    '',
+    `- **生成时间**: ${new Date().toISOString()}`,
+    `- **变更统计**: 新增 ${added.length} | 修改 ${modified.length} | 删除 ${removed.length}`,
+    '',
+    '## 新增节点',
+    added.length ? added.join('\n') : '_无_',
+    '',
+    '## 修改节点',
+    modified.length ? modified.join('\n') : '_无_',
+    '',
+    '## 删除节点',
+    removed.length ? removed.join('\n') : '_无_',
+    ''
+  ];
+
+  files['INDEX.md'] = indexLines.join('\n').trim() + '\n';
+  files['CHANGES.md'] = changesLines.join('\n').trim() + '\n';
+
+  return { files, newSnapshot, changedSummary: { added, modified, removed } };
+}

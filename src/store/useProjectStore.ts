@@ -1,0 +1,708 @@
+import { create } from 'zustand';
+import {
+  addEdge,
+  applyEdgeChanges,
+  applyNodeChanges,
+  type Connection,
+  type EdgeChange,
+  type NodeChange
+} from '@xyflow/react';
+import {
+  EDGE_TEMPLATES,
+  NODE_TYPE_META,
+  type ContentBlock,
+  type CustomPort,
+  type DevStatus,
+  type GameEdge,
+  type GameNode,
+  type NodeCategory,
+  type ProjectData
+} from '../types/schema';
+import { createStarterProject, NODE_TEMPLATES } from '../templates/starterTemplates';
+import { getLayoutedNodes } from '../utils/autoLayout';
+
+const uid = () => Math.random().toString(36).slice(2, 9);
+
+function nextShortId(project: ProjectData, category: NodeCategory): string {
+  const prefix = NODE_TYPE_META[category].prefix;
+  let maxNum = 0;
+  project.canvases.forEach(c => {
+    c.nodes.forEach(n => {
+      const m = n.data.shortId.match(new RegExp(`^${prefix}-(\\d+)$`));
+      if (m) maxNum = Math.max(maxNum, parseInt(m[1], 10));
+    });
+  });
+  return `${prefix}-${String(maxNum + 1).padStart(2, '0')}`;
+}
+
+function buildDefaultEdge(connection: Connection, templateId?: string): GameEdge {
+  const tpl = (templateId && EDGE_TEMPLATES.find(t => t.id === templateId)) || EDGE_TEMPLATES[0];
+  return {
+    ...connection,
+    id: `e_${uid()}`,
+    label: tpl.label,
+    style: { stroke: tpl.color, strokeDasharray: tpl.dashed ? '5 5' : undefined },
+    data: { templateId: tpl.id, dashed: Boolean(tpl.dashed), color: tpl.color }
+  } as GameEdge;
+}
+
+export interface ConnectOrigin {
+  nodeId: string;
+  handleId?: string | null;
+  handleType: 'source' | 'target';
+}
+
+interface ProjectStore {
+  project: ProjectData;
+  projectDir: string | null;
+  theme: 'dark' | 'light';
+  selectedNodeId: string | null;
+  selectedEdgeId: string | null;
+  past: ProjectData[];
+  future: ProjectData[];
+  dirty: boolean;
+
+  setTheme: (theme: 'dark' | 'light') => void;
+  setProjectDir: (dir: string | null) => void;
+  loadProjectData: (data: ProjectData, dir?: string | null) => void;
+  resetFromTemplate: (tpl: 'indie_std' | 'rpg' | 'blank') => void;
+  setProjectName: (name: string) => void;
+  markSaved: () => void;
+
+  // Undo / Redo (single-step atomic snapshots)
+  pushHistory: () => void;
+  undo: () => void;
+  redo: () => void;
+
+  // Canvas pages (left sidebar tree)
+  setActiveCanvas: (canvasId: string) => void;
+  addCanvas: (name?: string) => void;
+  renameCanvas: (canvasId: string, name: string) => void;
+  deleteCanvas: (canvasId: string) => void;
+
+  // Selection
+  setSelectedNodeId: (id: string | null) => void;
+  setSelectedEdgeId: (id: string | null) => void;
+
+  // React Flow handlers
+  onNodesChange: (changes: NodeChange<GameNode>[]) => void;
+  onEdgesChange: (changes: EdgeChange<GameEdge>[]) => void;
+  onConnect: (connection: Connection) => void;
+
+  // Node CRUD & layout
+  addNodeFromTemplate: (templateId: string, position?: { x: number; y: number }) => GameNode;
+  addNodeAndConnect: (
+    templateId: string,
+    position: { x: number; y: number },
+    origin: ConnectOrigin
+  ) => GameNode;
+  addNodeWithBlock: (
+    category: NodeCategory,
+    title: string,
+    block: ContentBlock,
+    position?: { x: number; y: number }
+  ) => GameNode;
+  updateNodeMeta: (
+    nodeId: string,
+    patch: Partial<{ title: string; category: NodeCategory; status: DevStatus; shortId: string }>
+  ) => void;
+  deleteNode: (nodeId: string) => void;
+  applyAutoLayout: (direction?: 'LR' | 'TB') => void;
+
+  // Content blocks inside node
+  addBlock: (nodeId: string, kind: 'markdown' | 'table' | 'image', initial?: Partial<ContentBlock>) => void;
+  updateBlock: (nodeId: string, blockId: string, patch: Partial<ContentBlock>) => void;
+  deleteBlock: (nodeId: string, blockId: string) => void;
+
+  // Custom ports
+  addPort: (nodeId: string, side: 'in' | 'out', label: string) => void;
+  deletePort: (nodeId: string, portId: string) => void;
+
+  // Edge label & templates
+  updateEdge: (edgeId: string, patch: { label?: string; templateId?: string }) => void;
+  deleteEdge: (edgeId: string) => void;
+
+  // Export snapshot
+  saveExportSnapshot: (snapshot: ProjectData['lastExportSnapshot']) => void;
+}
+
+const clone = <T,>(v: T): T => JSON.parse(JSON.stringify(v));
+
+export const useProjectStore = create<ProjectStore>((set, get) => ({
+  project: createStarterProject('indie_std'),
+  projectDir: null,
+  theme: 'dark',
+  selectedNodeId: null,
+  selectedEdgeId: null,
+  past: [],
+  future: [],
+  dirty: false,
+
+  setTheme: (theme) => {
+    document.documentElement.classList.toggle('dark', theme === 'dark');
+    set({ theme });
+  },
+
+  setProjectDir: (projectDir) => set({ projectDir }),
+
+  loadProjectData: (data, dir) =>
+    set({
+      project: data,
+      projectDir: dir !== undefined ? dir : get().projectDir,
+      selectedNodeId: null,
+      selectedEdgeId: null,
+      past: [],
+      future: [],
+      dirty: false
+    }),
+
+  resetFromTemplate: (tpl) => {
+    get().pushHistory();
+    set({
+      project: createStarterProject(tpl),
+      selectedNodeId: null,
+      selectedEdgeId: null,
+      dirty: true
+    });
+  },
+
+  setProjectName: (name) =>
+    set(s => ({
+      project: { ...s.project, name, updatedAt: new Date().toISOString() },
+      dirty: true
+    })),
+
+  markSaved: () => set({ dirty: false }),
+
+  pushHistory: () =>
+    set(s => ({
+      past: [...s.past.slice(-29), clone(s.project)],
+      future: []
+    })),
+
+  undo: () =>
+    set(s => {
+      if (!s.past.length) return s;
+      const previous = s.past[s.past.length - 1];
+      return {
+        project: previous,
+        past: s.past.slice(0, -1),
+        future: [clone(s.project), ...s.future.slice(0, 29)],
+        dirty: true
+      };
+    }),
+
+  redo: () =>
+    set(s => {
+      if (!s.future.length) return s;
+      const next = s.future[0];
+      return {
+        project: next,
+        past: [...s.past, clone(s.project)],
+        future: s.future.slice(1),
+        dirty: true
+      };
+    }),
+
+  setActiveCanvas: (canvasId) =>
+    set(s => ({
+      project: { ...s.project, activeCanvasId: canvasId },
+      selectedNodeId: null,
+      selectedEdgeId: null
+    })),
+
+  addCanvas: (name) => {
+    get().pushHistory();
+    set(s => {
+      const idx = s.project.canvases.length + 1;
+      const id = `canvas_${uid()}`;
+      const newCanvas = {
+        id,
+        name: name || `${String(idx).padStart(2, '0')}_新画布`,
+        nodes: [],
+        edges: []
+      };
+      return {
+        project: {
+          ...s.project,
+          activeCanvasId: id,
+          canvases: [...s.project.canvases, newCanvas],
+          updatedAt: new Date().toISOString()
+        },
+        selectedNodeId: null,
+        selectedEdgeId: null,
+        dirty: true
+      };
+    });
+  },
+
+  renameCanvas: (canvasId, name) =>
+    set(s => ({
+      project: {
+        ...s.project,
+        canvases: s.project.canvases.map(c => (c.id === canvasId ? { ...c, name } : c)),
+        updatedAt: new Date().toISOString()
+      },
+      dirty: true
+    })),
+
+  deleteCanvas: (canvasId) => {
+    const s = get();
+    if (s.project.canvases.length <= 1) return;
+    s.pushHistory();
+    const remaining = s.project.canvases.filter(c => c.id !== canvasId);
+    set({
+      project: {
+        ...s.project,
+        canvases: remaining,
+        activeCanvasId: s.project.activeCanvasId === canvasId ? remaining[0].id : s.project.activeCanvasId,
+        updatedAt: new Date().toISOString()
+      },
+      selectedNodeId: null,
+      selectedEdgeId: null,
+      dirty: true
+    });
+  },
+
+  setSelectedNodeId: (selectedNodeId) => set({ selectedNodeId, selectedEdgeId: null }),
+  setSelectedEdgeId: (selectedEdgeId) => set({ selectedEdgeId, selectedNodeId: null }),
+
+  onNodesChange: (changes) =>
+    set(s => ({
+      project: {
+        ...s.project,
+        canvases: s.project.canvases.map(c =>
+          c.id === s.project.activeCanvasId
+            ? { ...c, nodes: applyNodeChanges(changes, c.nodes) }
+            : c
+        ),
+        updatedAt: new Date().toISOString()
+      },
+      dirty: true
+    })),
+
+  onEdgesChange: (changes) =>
+    set(s => ({
+      project: {
+        ...s.project,
+        canvases: s.project.canvases.map(c =>
+          c.id === s.project.activeCanvasId
+            ? { ...c, edges: applyEdgeChanges(changes, c.edges) }
+            : c
+        ),
+        updatedAt: new Date().toISOString()
+      },
+      dirty: true
+    })),
+
+  onConnect: (connection) => {
+    get().pushHistory();
+    set(s => ({
+      project: {
+        ...s.project,
+        canvases: s.project.canvases.map(c => {
+          if (c.id !== s.project.activeCanvasId) return c;
+          const newEdge = buildDefaultEdge(connection);
+          return { ...c, edges: addEdge(newEdge, c.edges) };
+        }),
+        updatedAt: new Date().toISOString()
+      },
+      dirty: true
+    }));
+  },
+
+  addNodeFromTemplate: (templateId, position) => {
+    const s = get();
+    s.pushHistory();
+    const tpl = NODE_TEMPLATES.find(t => t.id === templateId) || NODE_TEMPLATES[0];
+    const shortId = nextShortId(s.project, tpl.category);
+    const activeCanvas = s.project.canvases.find(c => c.id === s.project.activeCanvasId);
+    const offset = (activeCanvas?.nodes.length ?? 0) * 24;
+
+    const newNode: GameNode = {
+      id: `n_${uid()}`,
+      type: 'gameNode',
+      position: position ?? { x: 180 + offset, y: 120 + offset },
+      data: {
+        shortId,
+        title: tpl.title,
+        category: tpl.category,
+        status: 'draft',
+        blocks: tpl.blocks(),
+        ports: (tpl.ports ?? []).map(p => ({ id: `p_${uid()}`, ...p })),
+        updatedAt: new Date().toISOString()
+      }
+    };
+
+    set(state => ({
+      project: {
+        ...state.project,
+        canvases: state.project.canvases.map(c =>
+          c.id === state.project.activeCanvasId ? { ...c, nodes: [...c.nodes, newNode] } : c
+        ),
+        updatedAt: new Date().toISOString()
+      },
+      selectedNodeId: newNode.id,
+      dirty: true
+    }));
+
+    return newNode;
+  },
+
+  addNodeAndConnect: (templateId, position, origin) => {
+    const s = get();
+    s.pushHistory();
+    const tpl = NODE_TEMPLATES.find(t => t.id === templateId) || NODE_TEMPLATES[0];
+    const shortId = nextShortId(s.project, tpl.category);
+
+    const newNode: GameNode = {
+      id: `n_${uid()}`,
+      type: 'gameNode',
+      position,
+      data: {
+        shortId,
+        title: tpl.title,
+        category: tpl.category,
+        status: 'draft',
+        blocks: tpl.blocks(),
+        ports: (tpl.ports ?? []).map(p => ({ id: `p_${uid()}`, ...p })),
+        updatedAt: new Date().toISOString()
+      }
+    };
+
+    const connection: Connection =
+      origin.handleType === 'source'
+        ? {
+            source: origin.nodeId,
+            sourceHandle: origin.handleId ?? 'default-out',
+            target: newNode.id,
+            targetHandle: 'default-in'
+          }
+        : {
+            source: newNode.id,
+            sourceHandle: 'default-out',
+            target: origin.nodeId,
+            targetHandle: origin.handleId ?? 'default-in'
+          };
+
+    const newEdge = buildDefaultEdge(connection);
+
+    set(state => ({
+      project: {
+        ...state.project,
+        canvases: state.project.canvases.map(c =>
+          c.id === state.project.activeCanvasId
+            ? { ...c, nodes: [...c.nodes, newNode], edges: addEdge(newEdge, c.edges) }
+            : c
+        ),
+        updatedAt: new Date().toISOString()
+      },
+      selectedNodeId: newNode.id,
+      dirty: true
+    }));
+
+    return newNode;
+  },
+
+  addNodeWithBlock: (category, title, block, position) => {
+    const s = get();
+    s.pushHistory();
+    const shortId = nextShortId(s.project, category);
+    const activeCanvas = s.project.canvases.find(c => c.id === s.project.activeCanvasId);
+    const offset = (activeCanvas?.nodes.length ?? 0) * 24;
+
+    const newNode: GameNode = {
+      id: `n_${uid()}`,
+      type: 'gameNode',
+      position: position ?? { x: 200 + offset, y: 140 + offset },
+      data: {
+        shortId,
+        title,
+        category,
+        status: 'draft',
+        blocks: [block],
+        ports: [],
+        updatedAt: new Date().toISOString()
+      }
+    };
+
+    set(state => ({
+      project: {
+        ...state.project,
+        canvases: state.project.canvases.map(c =>
+          c.id === state.project.activeCanvasId ? { ...c, nodes: [...c.nodes, newNode] } : c
+        ),
+        updatedAt: new Date().toISOString()
+      },
+      selectedNodeId: newNode.id,
+      dirty: true
+    }));
+
+    return newNode;
+  },
+
+  updateNodeMeta: (nodeId, patch) =>
+    set(s => ({
+      project: {
+        ...s.project,
+        canvases: s.project.canvases.map(c =>
+          c.id !== s.project.activeCanvasId
+            ? c
+            : {
+                ...c,
+                nodes: c.nodes.map(n =>
+                  n.id === nodeId
+                    ? { ...n, data: { ...n.data, ...patch, updatedAt: new Date().toISOString() } }
+                    : n
+                )
+              }
+        ),
+        updatedAt: new Date().toISOString()
+      },
+      dirty: true
+    })),
+
+  deleteNode: (nodeId) => {
+    get().pushHistory();
+    set(s => ({
+      project: {
+        ...s.project,
+        canvases: s.project.canvases.map(c =>
+          c.id !== s.project.activeCanvasId
+            ? c
+            : {
+                ...c,
+                nodes: c.nodes.filter(n => n.id !== nodeId),
+                edges: c.edges.filter(e => e.source !== nodeId && e.target !== nodeId)
+              }
+        ),
+        updatedAt: new Date().toISOString()
+      },
+      selectedNodeId: s.selectedNodeId === nodeId ? null : s.selectedNodeId,
+      dirty: true
+    }));
+  },
+
+  applyAutoLayout: (direction = 'LR') => {
+    const s = get();
+    const active = s.project.canvases.find(c => c.id === s.project.activeCanvasId);
+    if (!active || active.nodes.length === 0) return;
+    s.pushHistory();
+    const layoutedNodes = getLayoutedNodes(active.nodes, active.edges, direction);
+    set(state => ({
+      project: {
+        ...state.project,
+        canvases: state.project.canvases.map(c =>
+          c.id === state.project.activeCanvasId ? { ...c, nodes: layoutedNodes } : c
+        ),
+        updatedAt: new Date().toISOString()
+      },
+      dirty: true
+    }));
+  },
+
+  addBlock: (nodeId, kind, initial) => {
+    get().pushHistory();
+    let block: ContentBlock;
+    if (kind === 'markdown') {
+      block = { id: uid(), kind: 'markdown', title: '说明文本', content: '', ...initial } as ContentBlock;
+    } else if (kind === 'table') {
+      block = {
+        id: uid(),
+        kind: 'table',
+        title: '新数据表',
+        columns: ['字段', '值', '说明'],
+        rows: [['示例', '100', '双击表格进入宽屏编辑']],
+        ...initial
+      } as ContentBlock;
+    } else {
+      block = {
+        id: uid(),
+        kind: 'image',
+        filename: 'image.png',
+        src: '',
+        description: '',
+        collapsed: false,
+        previewSize: 'md',
+        ...initial
+      } as ContentBlock;
+    }
+
+    set(s => ({
+      project: {
+        ...s.project,
+        canvases: s.project.canvases.map(c =>
+          c.id !== s.project.activeCanvasId
+            ? c
+            : {
+                ...c,
+                nodes: c.nodes.map(n =>
+                  n.id === nodeId
+                    ? { ...n, data: { ...n.data, blocks: [...n.data.blocks, block], updatedAt: new Date().toISOString() } }
+                    : n
+                )
+              }
+        ),
+        updatedAt: new Date().toISOString()
+      },
+      dirty: true
+    }));
+  },
+
+  updateBlock: (nodeId, blockId, patch) =>
+    set(s => ({
+      project: {
+        ...s.project,
+        canvases: s.project.canvases.map(c =>
+          c.id !== s.project.activeCanvasId
+            ? c
+            : {
+                ...c,
+                nodes: c.nodes.map(n =>
+                  n.id === nodeId
+                    ? {
+                        ...n,
+                        data: {
+                          ...n.data,
+                          blocks: n.data.blocks.map(b => (b.id === blockId ? ({ ...b, ...patch } as ContentBlock) : b)),
+                          updatedAt: new Date().toISOString()
+                        }
+                      }
+                    : n
+                )
+              }
+        ),
+        updatedAt: new Date().toISOString()
+      },
+      dirty: true
+    })),
+
+  deleteBlock: (nodeId, blockId) => {
+    get().pushHistory();
+    set(s => ({
+      project: {
+        ...s.project,
+        canvases: s.project.canvases.map(c =>
+          c.id !== s.project.activeCanvasId
+            ? c
+            : {
+                ...c,
+                nodes: c.nodes.map(n =>
+                  n.id === nodeId
+                    ? {
+                        ...n,
+                        data: {
+                          ...n.data,
+                          blocks: n.data.blocks.filter(b => b.id !== blockId),
+                          updatedAt: new Date().toISOString()
+                        }
+                      }
+                    : n
+                )
+              }
+        ),
+        updatedAt: new Date().toISOString()
+      },
+      dirty: true
+    }));
+  },
+
+  addPort: (nodeId, side, label) => {
+    get().pushHistory();
+    const port: CustomPort = { id: `p_${uid()}`, side, label: label.trim() || (side === 'in' ? '输入口' : '输出口') };
+    set(s => ({
+      project: {
+        ...s.project,
+        canvases: s.project.canvases.map(c =>
+          c.id !== s.project.activeCanvasId
+            ? c
+            : {
+                ...c,
+                nodes: c.nodes.map(n =>
+                  n.id === nodeId
+                    ? { ...n, data: { ...n.data, ports: [...n.data.ports, port], updatedAt: new Date().toISOString() } }
+                    : n
+                )
+              }
+        ),
+        updatedAt: new Date().toISOString()
+      },
+      dirty: true
+    }));
+  },
+
+  deletePort: (nodeId, portId) => {
+    get().pushHistory();
+    set(s => ({
+      project: {
+        ...s.project,
+        canvases: s.project.canvases.map(c =>
+          c.id !== s.project.activeCanvasId
+            ? c
+            : {
+                ...c,
+                nodes: c.nodes.map(n =>
+                  n.id === nodeId
+                    ? { ...n, data: { ...n.data, ports: n.data.ports.filter(p => p.id !== portId) } }
+                    : n
+                ),
+                edges: c.edges.filter(e => e.sourceHandle !== portId && e.targetHandle !== portId)
+              }
+        ),
+        updatedAt: new Date().toISOString()
+      },
+      dirty: true
+    }));
+  },
+
+  updateEdge: (edgeId, patch) =>
+    set(s => ({
+      project: {
+        ...s.project,
+        canvases: s.project.canvases.map(c =>
+          c.id !== s.project.activeCanvasId
+            ? c
+            : {
+                ...c,
+                edges: c.edges.map(e => {
+                  if (e.id !== edgeId) return e;
+                  const tpl = patch.templateId ? EDGE_TEMPLATES.find(t => t.id === patch.templateId) : null;
+                  const color = tpl ? tpl.color : e.data?.color || '#818cf8';
+                  const dashed = tpl ? Boolean(tpl.dashed) : Boolean(e.data?.dashed);
+                  return {
+                    ...e,
+                    label: patch.label !== undefined ? patch.label : tpl ? tpl.label : e.label,
+                    style: { stroke: color, strokeDasharray: dashed ? '5 5' : undefined },
+                    data: { ...e.data, templateId: tpl ? tpl.id : e.data?.templateId, color, dashed }
+                  };
+                })
+              }
+        ),
+        updatedAt: new Date().toISOString()
+      },
+      dirty: true
+    })),
+
+  deleteEdge: (edgeId) => {
+    get().pushHistory();
+    set(s => ({
+      project: {
+        ...s.project,
+        canvases: s.project.canvases.map(c =>
+          c.id !== s.project.activeCanvasId
+            ? c
+            : { ...c, edges: c.edges.filter(e => e.id !== edgeId) }
+        ),
+        updatedAt: new Date().toISOString()
+      },
+      selectedEdgeId: s.selectedEdgeId === edgeId ? null : s.selectedEdgeId,
+      dirty: true
+    }));
+  },
+
+  saveExportSnapshot: (lastExportSnapshot) =>
+    set(s => ({
+      project: { ...s.project, lastExportSnapshot },
+      dirty: true
+    }))
+}));
