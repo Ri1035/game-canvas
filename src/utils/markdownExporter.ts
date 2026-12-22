@@ -53,9 +53,10 @@ function renderTableMarkdown(columns: string[], rows: string[][]): string {
 function buildNodeMarkdown(
   node: GameNode,
   canvas: CanvasPage,
-  nodeMap: Map<string, GameNode>
+  nodeMap: Map<string, GameNode>,
+  allCanvases: CanvasPage[]
 ): string {
-  const { shortId, title, category, status, blocks } = node.data;
+  const { shortId, title, category, status, blocks, portalTarget } = node.data;
   const typeLabel = NODE_TYPE_META[category]?.label ?? category;
   const statusLabel = DEV_STATUS_META[status]?.label ?? status;
 
@@ -74,6 +75,25 @@ function buildNodeMarkdown(
       const lbl = e.label ? ` (${String(e.label)})` : '';
       return dst ? `${dst.data.shortId} ${dst.data.title}${lbl}` : e.target;
     });
+
+  if (portalTarget) {
+    const srcCanvas = allCanvases.find(c => c.id === portalTarget.canvasId);
+    const srcNode = srcCanvas?.nodes.find(n => n.id === portalTarget.nodeId);
+    const refText = srcNode
+      ? `${srcCanvas?.name ?? portalTarget.canvasId} / ${srcNode.data.shortId} ${srcNode.data.title}`
+      : `失效引用 (${portalTarget.nodeId})`;
+    return [
+      `<!-- node:${shortId} -->`,
+      `## [${shortId}] ${srcNode?.data.title ?? title} (代理传送门)`,
+      '',
+      `- **ID**: \`${shortId}\``,
+      `- **Type**: ${typeLabel}`,
+      `- **PortalTo**: ${refText}`,
+      `- **Canvas**: ${canvas.name}`,
+      `- **Inputs**: ${incoming.length ? incoming.join(' ; ') : 'None'}`,
+      `- **Outputs**: ${outgoing.length ? outgoing.join(' ; ') : 'None'}`
+    ].join('\n');
+  }
 
   const lines: string[] = [
     `<!-- node:${shortId} -->`,
@@ -170,7 +190,7 @@ export function buildAgentExportPackage(project: ProjectData): AgentExportResult
     ];
 
     canvas.nodes.forEach(node => {
-      const md = buildNodeMarkdown(node, canvas, nodeMap);
+      const md = buildNodeMarkdown(node, canvas, nodeMap, project.canvases);
       canvasSections.push(md, '');
       newSnapshot[node.data.shortId] = {
         shortId: node.data.shortId,

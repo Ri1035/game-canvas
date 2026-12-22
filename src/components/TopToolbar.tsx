@@ -11,6 +11,7 @@ import {
   Search,
   SlidersHorizontal,
   Sun,
+  Table2,
   Undo2,
   Wand2
 } from 'lucide-react';
@@ -18,6 +19,8 @@ import { APP_VERSION } from '../types/schema';
 import { useProjectStore } from '../store/useProjectStore';
 
 interface TopToolbarProps {
+  viewMode: 'canvas' | 'table';
+  onChangeViewMode: (mode: 'canvas' | 'table') => void;
   rightPanelTab: 'inspector' | 'assistant';
   onToggleAssistant: () => void;
   onSelectFolder: () => void;
@@ -30,6 +33,8 @@ interface TopToolbarProps {
 }
 
 export const TopToolbar: React.FC<TopToolbarProps> = ({
+  viewMode,
+  onChangeViewMode,
   rightPanelTab,
   onToggleAssistant,
   onSelectFolder,
@@ -57,24 +62,52 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
   return (
     <header className="h-12 shrink-0 px-3 border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-[#161b22] flex items-center justify-between gap-2 overflow-hidden">
       <div className="flex items-center gap-2 min-w-0 shrink">
-        <div className="w-7 h-7 rounded-lg bg-gradient-to-br from-indigo-500 to-cyan-500 text-white font-bold text-xs flex items-center justify-center shrink-0">
-          GC
-        </div>
+        <img
+          src="./app-icon.svg"
+          alt="节点地图-KOKA"
+          className="w-7 h-7 rounded-lg object-contain bg-white p-0.5 shadow-sm shrink-0 border border-slate-300 dark:border-slate-600"
+        />
+        <span className="hidden lg:inline text-xs font-bold tracking-tight text-slate-700 dark:text-slate-200 whitespace-nowrap shrink-0">
+          节点地图-KOKA
+        </span>
         <input
           type="text"
           value={project.name}
           onChange={e => setProjectName(e.target.value)}
-          className="text-sm font-bold bg-transparent border-b border-transparent focus:border-indigo-500 focus:outline-none truncate w-36 xl:w-44"
+          className="text-xs font-semibold bg-transparent border-b border-transparent focus:border-indigo-500 focus:outline-none truncate w-32 xl:w-40 text-slate-500 dark:text-slate-300"
         />
         <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-slate-200 dark:bg-slate-800 text-slate-600 dark:text-slate-300 shrink-0 whitespace-nowrap">
           {APP_VERSION}
         </span>
         {dirty && <span className="text-[10px] px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-500 dark:text-amber-400 shrink-0 whitespace-nowrap">未保存</span>}
-        {projectDir && (
-          <span className="hidden 2xl:inline text-[11px] font-mono text-slate-400 truncate max-w-[180px]" title={projectDir}>
-            {projectDir}
-          </span>
-        )}
+        <div className="flex items-center rounded-lg border border-slate-300 dark:border-slate-700 overflow-hidden shrink-0 ml-1">
+          <button
+            type="button"
+            onClick={() => onChangeViewMode('canvas')}
+            className={`px-2 py-1 text-[11px] flex items-center gap-1 whitespace-nowrap ${
+              viewMode === 'canvas'
+                ? 'bg-indigo-600 text-white font-semibold'
+                : 'text-slate-500 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+            }`}
+            title="节点画布视图"
+          >
+            <LayoutGrid className="w-3 h-3 shrink-0" />
+            <span className="hidden xl:inline">画布</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => onChangeViewMode('table')}
+            className={`px-2 py-1 text-[11px] flex items-center gap-1 whitespace-nowrap ${
+              viewMode === 'table'
+                ? 'bg-indigo-600 text-white font-semibold'
+                : 'text-slate-500 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+            }`}
+            title="全局总表视图"
+          >
+            <Table2 className="w-3 h-3 shrink-0" />
+            <span className="hidden xl:inline">总表</span>
+          </button>
+        </div>
       </div>
 
       <div className="flex items-center gap-1 shrink-0">

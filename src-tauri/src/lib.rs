@@ -704,7 +704,7 @@ pub fn run() {
             save_custom_templates
         ])
         .run(tauri::generate_context!())
-        .expect("error while running GameCanvas application");
+        .expect("error while running 节点地图-KOKA application");
 }
 
 #[cfg(test)]

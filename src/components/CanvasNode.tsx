@@ -4,6 +4,7 @@ import {
   ChevronDown,
   ChevronRight,
   Crosshair,
+  ExternalLink,
   FileText,
   Image as ImageIcon,
   Maximize2,
@@ -15,11 +16,15 @@ import { useProjectStore } from '../store/useProjectStore';
 export interface CanvasNodeContextValue {
   openTableModal: (nodeId: string, blockId: string) => void;
   focusNode: (nodeId: string) => void;
+  jumpToCanvasNode: (canvasId: string, nodeId: string) => void;
+  jumpToShortId: (shortId: string) => void;
 }
 
 export const CanvasNodeContext = React.createContext<CanvasNodeContextValue>({
   openTableModal: () => {},
-  focusNode: () => {}
+  focusNode: () => {},
+  jumpToCanvasNode: () => {},
+  jumpToShortId: () => {}
 });
 
 const IMAGE_SIZE_CLASSES: Record<ImagePreviewSize, string> = {
@@ -40,14 +45,24 @@ export const CanvasNode: React.FC<NodeProps<GameNode>> = ({ id, data, selected }
   const updateNodeInternals = useUpdateNodeInternals();
 
   const updateBlock = useProjectStore(s => s.updateBlock);
+  const project = useProjectStore(s => s.project);
   const edges = useProjectStore(s => {
     const active = s.project.canvases.find(c => c.id === s.project.activeCanvasId);
     return active?.edges ?? [];
   });
-  const { openTableModal, focusNode } = React.useContext(CanvasNodeContext);
+  const { openTableModal, focusNode, jumpToCanvasNode, jumpToShortId } = React.useContext(CanvasNodeContext);
 
-  const typeMeta = NODE_TYPE_META[data.category] ?? NODE_TYPE_META.note;
-  const statusMeta = DEV_STATUS_META[data.status] ?? DEV_STATUS_META.draft;
+  const portalTarget = data.portalTarget;
+  const portalSrcCanvas = portalTarget
+    ? project.canvases.find(c => c.id === portalTarget.canvasId)
+    : undefined;
+  const portalSrcNode = portalTarget
+    ? portalSrcCanvas?.nodes.find(n => n.id === portalTarget.nodeId)
+    : undefined;
+
+  const effective = portalSrcNode ? portalSrcNode.data : data;
+  const typeMeta = NODE_TYPE_META[effective.category] ?? NODE_TYPE_META.note;
+  const statusMeta = DEV_STATUS_META[effective.status] ?? DEV_STATUS_META.draft;
 
   const inPorts = data.ports.filter(p => p.side === 'in');
   const outPorts = data.ports.filter(p => p.side === 'out');
@@ -56,11 +71,42 @@ export const CanvasNode: React.FC<NodeProps<GameNode>> = ({ id, data, selected }
     updateNodeInternals(id);
   }, [id, isZoomedOut, data.ports.length, updateNodeInternals]);
 
+  const renderCellContent = (val: string) => {
+    const match = val.match(/@([A-Za-z0-9_-]+)/);
+    if (!match) return val;
+    const refId = match[1];
+    return (
+      <button
+        type="button"
+        onClick={e => {
+          e.stopPropagation();
+          jumpToShortId(refId);
+        }}
+        className="text-cyan-600 dark:text-cyan-400 hover:underline font-mono"
+        title={`点击跳转到 ${refId}`}
+      >
+        {val}
+      </button>
+    );
+  };
+
   return (
     <div
+      onDoubleClick={
+        portalTarget
+          ? e => {
+              e.stopPropagation();
+              jumpToCanvasNode(portalTarget.canvasId, portalTarget.nodeId);
+            }
+          : undefined
+      }
       className={`rounded-xl border transition-all shadow-lg select-none ${
+        portalTarget ? 'border-dashed' : ''
+      } ${
         selected
           ? 'ring-2 ring-indigo-500 border-indigo-400'
+          : portalTarget
+          ? 'border-indigo-400/70'
           : 'border-slate-300 dark:border-slate-700/80'
       } bg-white dark:bg-[#161b22] text-slate-900 dark:text-slate-100`}
       style={{ width: isZoomedOut ? 260 : 320 }}
@@ -112,12 +158,21 @@ export const CanvasNode: React.FC<NodeProps<GameNode>> = ({ id, data, selected }
 
       {/* Header */}
       <div className="px-3 py-2.5 border-b border-slate-200 dark:border-slate-800">
+        {portalTarget && (
+          <div className="mb-1.5 flex items-center justify-between gap-1 text-[10px] px-1.5 py-0.5 rounded bg-indigo-500/15 text-indigo-500 dark:text-indigo-300">
+            <span className="truncate flex items-center gap-1">
+              <ExternalLink className="w-2.5 h-2.5 shrink-0" />
+              传送门 → {portalSrcCanvas?.name ?? '未知画布'}
+            </span>
+            <span className="shrink-0 opacity-80">双击跳转</span>
+          </div>
+        )}
         <div className="flex items-center justify-between gap-2 mb-1">
           <span
             className="text-[11px] font-mono font-bold px-1.5 py-0.5 rounded"
             style={{ backgroundColor: typeMeta.badgeBg, color: typeMeta.color }}
           >
-            {data.shortId}
+            {portalTarget ? `PTR:${effective.shortId}` : data.shortId}
           </span>
           <span
             className="text-[11px] font-medium px-1.5 py-0.5 rounded"
@@ -131,11 +186,11 @@ export const CanvasNode: React.FC<NodeProps<GameNode>> = ({ id, data, selected }
             isZoomedOut ? 'text-base py-1' : 'text-sm'
           }`}
         >
-          {data.title}
+          {effective.title}
         </div>
         {isZoomedOut && (
           <div className="text-xs text-slate-400 mt-1">
-            {typeMeta.label} · {data.blocks.length} 个内容块
+            {typeMeta.label} · {effective.blocks.length} 个内容块
           </div>
         )}
       </div>
@@ -144,13 +199,18 @@ export const CanvasNode: React.FC<NodeProps<GameNode>> = ({ id, data, selected }
       {!isZoomedOut && (
         <>
         <div className="p-2.5 space-y-2.5 max-h-[460px] overflow-y-auto overflow-x-hidden nodrag">
-          {data.blocks.length === 0 && (
+          {portalTarget && !portalSrcNode && (
+            <div className="text-xs text-red-400 italic py-2 text-center">
+              源节点已删除或移动，可在右侧删除此代理节点
+            </div>
+          )}
+          {!portalTarget && effective.blocks.length === 0 && (
             <div className="text-xs text-slate-400 italic py-2 text-center">
               空节点 · 在右侧属性面板添加文本、表格或图片
             </div>
           )}
 
-          {data.blocks.map(block => {
+          {effective.blocks.map(block => {
             if (block.kind === 'markdown') {
               return (
                 <div
@@ -210,7 +270,7 @@ export const CanvasNode: React.FC<NodeProps<GameNode>> = ({ id, data, selected }
                           <tr key={ri} className="border-b last:border-b-0 border-slate-200/70 dark:border-slate-800/70">
                             {block.columns.slice(0, 4).map((_, ci) => (
                               <td key={ci} className="px-2 py-1 text-slate-700 dark:text-slate-300 truncate max-w-[80px]">
-                                {row[ci] ?? ''}
+                                {renderCellContent(row[ci] ?? '')}
                               </td>
                             ))}
                           </tr>

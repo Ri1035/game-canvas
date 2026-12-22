@@ -4,6 +4,7 @@ import {
   ArrowRight,
   BookmarkPlus,
   Crosshair,
+  ExternalLink,
   FileText,
   Image as ImageIcon,
   Maximize2,
@@ -26,6 +27,7 @@ import { fsAdapter } from '../adapters/fsAdapter';
 interface InspectorPanelProps {
   onOpenTableModal: (nodeId: string, blockId: string) => void;
   onFocusNode: (nodeId: string) => void;
+  onJumpToCanvasNode: (canvasId: string, nodeId: string) => void;
   onNotify: (msg: string) => void;
 }
 
@@ -38,6 +40,7 @@ const IMAGE_SIZES: { key: ImagePreviewSize; label: string }[] = [
 export const InspectorPanel: React.FC<InspectorPanelProps> = ({
   onOpenTableModal,
   onFocusNode,
+  onJumpToCanvasNode,
   onNotify
 }) => {
   const {
@@ -54,13 +57,15 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
     deletePort,
     updateEdge,
     deleteEdge,
-    saveNodeAsTemplate
+    saveNodeAsTemplate,
+    createPortalNode
   } = useProjectStore();
 
   const [newPortLabel, setNewPortLabel] = useState('');
   const [newPortSide, setNewPortSide] = useState<'in' | 'out'>('out');
   const [savingTpl, setSavingTpl] = useState(false);
   const [tplNameDraft, setTplNameDraft] = useState('');
+  const [portalTargetCanvas, setPortalTargetCanvas] = useState('');
 
   const activeCanvas = project.canvases.find(c => c.id === project.activeCanvasId);
   const selectedNode = activeCanvas?.nodes.find(n => n.id === selectedNodeId) ?? null;
@@ -188,6 +193,46 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
   }
 
   const { data } = selectedNode;
+  const otherCanvases = project.canvases.filter(c => c.id !== project.activeCanvasId);
+
+  if (data.portalTarget) {
+    const srcCanvas = project.canvases.find(c => c.id === data.portalTarget?.canvasId);
+    const srcNode = srcCanvas?.nodes.find(n => n.id === data.portalTarget?.nodeId);
+    return (
+      <aside className="flex-1 min-h-0 p-4 flex flex-col gap-4 overflow-y-auto text-xs">
+        <div className="flex items-center justify-between">
+          <span className="font-mono font-bold text-indigo-400 flex items-center gap-1">
+            <ExternalLink className="w-3.5 h-3.5" /> 跨画布代理节点
+          </span>
+          <button
+            type="button"
+            onClick={() => deleteNode(selectedNode.id)}
+            className="text-red-500 dark:text-red-400 hover:underline flex items-center gap-1"
+          >
+            <Trash2 className="w-3.5 h-3.5" /> 删除代理
+          </button>
+        </div>
+        <div className="rounded-xl p-3 bg-indigo-500/10 border border-indigo-500/30 space-y-2">
+          <div className="text-slate-400 text-[11px]">源节点（内容实时同步）</div>
+          <div className="font-semibold text-sm">{srcNode ? `${srcNode.data.shortId} · ${srcNode.data.title}` : '源节点已不存在'}</div>
+          <div className="text-[11px] text-slate-400">所在画布：{srcCanvas?.name ?? data.portalTarget.canvasId}</div>
+          {srcNode && (
+            <button
+              type="button"
+              onClick={() => onJumpToCanvasNode(data.portalTarget!.canvasId, data.portalTarget!.nodeId)}
+              className="w-full py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white font-semibold flex items-center justify-center gap-1.5"
+            >
+              <Crosshair className="w-3.5 h-3.5" /> 跨画布跳转编辑源节点
+            </button>
+          )}
+        </div>
+        <p className="text-[11px] text-slate-400 leading-relaxed">
+          代理节点会实时镜像源节点的标题、状态与全部内容块，也可在当前画布中参与连线。
+        </p>
+      </aside>
+    );
+  }
+
   const incomingEdges = (activeCanvas?.edges ?? []).filter(e => e.target === selectedNode.id);
   const outgoingEdges = (activeCanvas?.edges ?? []).filter(e => e.source === selectedNode.id);
 
@@ -476,6 +521,40 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
               </button>
             );
           })}
+        </div>
+      )}
+
+      {/* Cross-canvas portal creation */}
+      {otherCanvases.length > 0 && (
+        <div className="pt-2 border-t border-slate-200 dark:border-slate-800 space-y-1.5">
+          <div className="text-[11px] font-semibold text-slate-400 flex items-center gap-1">
+            <ExternalLink className="w-3 h-3 text-indigo-400" />
+            <span>发送到其他画布（创建同步代理）</span>
+          </div>
+          <div className="flex gap-1.5">
+            <select
+              value={portalTargetCanvas || otherCanvases[0].id}
+              onChange={e => setPortalTargetCanvas(e.target.value)}
+              className="flex-1 min-w-0 px-2 py-1 rounded text-xs bg-slate-50 dark:bg-[#0d1117] border border-slate-300 dark:border-slate-700"
+            >
+              {otherCanvases.map(c => (
+                <option key={c.id} value={c.id} className="bg-white dark:bg-[#161b22]">{c.name}</option>
+              ))}
+            </select>
+            <button
+              type="button"
+              onClick={() => {
+                const dstId = portalTargetCanvas && otherCanvases.some(c => c.id === portalTargetCanvas)
+                  ? portalTargetCanvas
+                  : otherCanvases[0].id;
+                const created = createPortalNode(project.activeCanvasId, selectedNode.id, dstId);
+                if (created) onNotify('已在目标画布创建跨画布代理节点（双击可返回源节点）');
+              }}
+              className="px-2.5 py-1 rounded bg-indigo-600/20 hover:bg-indigo-600/35 border border-indigo-500/40 text-indigo-500 dark:text-indigo-300 text-xs shrink-0"
+            >
+              创建代理
+            </button>
+          </div>
         </div>
       )}
 

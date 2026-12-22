@@ -673,7 +673,7 @@ export function buildTaskPromptMarkdown(project: ProjectData, selectedNodeId: st
   return lines.join('\n').trim() + '\n';
 }
 
-export const AGENT_SYSTEM_PROMPT = `你是 GameCanvas 游戏策划画布的内置协作助手。
+export const AGENT_SYSTEM_PROMPT = `你是 节点地图-KOKA 游戏策划画布的内置协作助手。
 请根据用户指令和当前画布上下文，**只输出一个合法的 JSON 对象**（不要添加多余前缀或解释文字），格式如下：
 {
   "reply": "简短中文总结本次建议或修改要点",

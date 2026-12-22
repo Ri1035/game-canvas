@@ -114,6 +114,13 @@ interface ProjectStore {
     nodeId: string,
     patch: Partial<{ title: string; category: NodeCategory; status: DevStatus; shortId: string }>
   ) => void;
+  updateNodeInCanvas: (
+    canvasId: string,
+    nodeId: string,
+    patch: Partial<{ title: string; category: NodeCategory; status: DevStatus; shortId: string }>
+  ) => void;
+  batchUpdateNodeStatus: (targets: { canvasId: string; nodeId: string }[], status: DevStatus) => void;
+  createPortalNode: (sourceCanvasId: string, sourceNodeId: string, targetCanvasId: string) => GameNode | null;
   deleteNode: (nodeId: string) => void;
   applyAutoLayout: (direction?: 'LR' | 'TB') => void;
 
@@ -530,6 +537,89 @@ export const useProjectStore = create<ProjectStore>((set, get) => ({
       },
       dirty: true
     })),
+
+  updateNodeInCanvas: (canvasId, nodeId, patch) =>
+    set(s => ({
+      project: {
+        ...s.project,
+        canvases: s.project.canvases.map(c =>
+          c.id !== canvasId
+            ? c
+            : {
+                ...c,
+                nodes: c.nodes.map(n =>
+                  n.id === nodeId
+                    ? { ...n, data: { ...n.data, ...patch, updatedAt: new Date().toISOString() } }
+                    : n
+                )
+              }
+        ),
+        updatedAt: new Date().toISOString()
+      },
+      dirty: true
+    })),
+
+  batchUpdateNodeStatus: (targets, status) => {
+    if (!targets.length) return;
+    get().pushHistory();
+    const keySet = new Set(targets.map(t => `${t.canvasId}::${t.nodeId}`));
+    const now = new Date().toISOString();
+    set(s => ({
+      project: {
+        ...s.project,
+        canvases: s.project.canvases.map(c => ({
+          ...c,
+          nodes: c.nodes.map(n =>
+            keySet.has(`${c.id}::${n.id}`) ? { ...n, data: { ...n.data, status, updatedAt: now } } : n
+          )
+        })),
+        updatedAt: now
+      },
+      dirty: true
+    }));
+  },
+
+  createPortalNode: (sourceCanvasId, sourceNodeId, targetCanvasId) => {
+    const s = get();
+    const srcCanvas = s.project.canvases.find(c => c.id === sourceCanvasId);
+    const srcNode = srcCanvas?.nodes.find(n => n.id === sourceNodeId);
+    const dstCanvas = s.project.canvases.find(c => c.id === targetCanvasId);
+    if (!srcNode || !dstCanvas || sourceCanvasId === targetCanvasId) return null;
+
+    s.pushHistory();
+    const offset = dstCanvas.nodes.length * 24;
+    const now = new Date().toISOString();
+    const portalNode: GameNode = {
+      id: `n_portal_${uid()}`,
+      type: 'gameNode',
+      position: { x: 160 + offset, y: 140 + offset },
+      data: {
+        shortId: `PTR-${srcNode.data.shortId}`,
+        title: srcNode.data.title,
+        category: srcNode.data.category,
+        status: srcNode.data.status,
+        blocks: [],
+        ports: [],
+        portalTarget: { canvasId: sourceCanvasId, nodeId: sourceNodeId },
+        updatedAt: now
+      }
+    };
+
+    set(state => ({
+      project: {
+        ...state.project,
+        activeCanvasId: targetCanvasId,
+        canvases: state.project.canvases.map(c =>
+          c.id === targetCanvasId ? { ...c, nodes: [...c.nodes, portalNode] } : c
+        ),
+        updatedAt: now
+      },
+      selectedNodeId: portalNode.id,
+      dirty: true
+    }));
+
+    return portalNode;
+  },
 
   deleteNode: (nodeId) => {
     get().pushHistory();

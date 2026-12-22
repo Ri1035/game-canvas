@@ -17,6 +17,7 @@ import { InspectorPanel } from './components/InspectorPanel';
 import { AssistantPanel } from './components/AssistantPanel';
 import { AiSettingsModal } from './components/AiSettingsModal';
 import { TopToolbar } from './components/TopToolbar';
+import { GlobalTableView } from './components/GlobalTableView';
 import { TableModal, parseTsvText } from './components/TableModal';
 import { useProjectStore, type ConnectOrigin } from './store/useProjectStore';
 import { fsAdapter } from './adapters/fsAdapter';
@@ -82,7 +83,8 @@ const CanvasWorkspace: React.FC = () => {
   const canvasRef = useRef<HTMLElement | null>(null);
   const prevCanvasIdRef = useRef<string>(project.activeCanvasId);
 
-  const [tableModalState, setTableModalState] = useState<{ nodeId: string; blockId: string } | null>(null);
+  const [tableModalState, setTableModalState] = useState<{ canvasId: string; nodeId: string; blockId: string } | null>(null);
+  const [viewMode, setViewMode] = useState<'canvas' | 'table'>('canvas');
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [quickAddMenu, setQuickAddMenu] = useState<QuickAddMenuState | null>(null);
@@ -288,14 +290,17 @@ const CanvasWorkspace: React.FC = () => {
     [showToast]
   );
 
-  const handleJumpToIssue = useCallback(
-    (issue: LintIssue) => {
-      if (!issue.nodeId) return;
-      const targetCanvas = useProjectStore.getState().project.canvases.find(c => c.id === issue.canvasId);
-      const targetNode = targetCanvas?.nodes.find(n => n.id === issue.nodeId);
-      if (!targetCanvas || !targetNode) return;
-      setActiveCanvas(targetCanvas.id);
-      setSelectedNodeId(targetNode.id);
+  const jumpToCanvasNode = useCallback(
+    (canvasId: string, nodeId: string) => {
+      const targetCanvas = useProjectStore.getState().project.canvases.find(c => c.id === canvasId);
+      const targetNode = targetCanvas?.nodes.find(n => n.id === nodeId);
+      if (!targetCanvas || !targetNode) {
+        showToast('目标节点不存在或已被删除');
+        return;
+      }
+      setViewMode('canvas');
+      setActiveCanvas(canvasId);
+      setSelectedNodeId(nodeId);
       window.setTimeout(() => {
         const w = targetNode.measured?.width ?? 320;
         const h = targetNode.measured?.height ?? 200;
@@ -305,7 +310,30 @@ const CanvasWorkspace: React.FC = () => {
         });
       }, 60);
     },
-    [getZoom, setActiveCanvas, setCenter, setSelectedNodeId]
+    [getZoom, setActiveCanvas, setCenter, setSelectedNodeId, showToast]
+  );
+
+  const jumpToShortId = useCallback(
+    (shortId: string) => {
+      const clean = shortId.split(':')[0].trim();
+      for (const c of useProjectStore.getState().project.canvases) {
+        const found = c.nodes.find(n => !n.data.portalTarget && n.data.shortId === clean);
+        if (found) {
+          jumpToCanvasNode(c.id, found.id);
+          return;
+        }
+      }
+      showToast(`未找到引用节点：${clean}`);
+    },
+    [jumpToCanvasNode, showToast]
+  );
+
+  const handleJumpToIssue = useCallback(
+    (issue: LintIssue) => {
+      if (!issue.nodeId) return;
+      jumpToCanvasNode(issue.canvasId, issue.nodeId);
+    },
+    [jumpToCanvasNode]
   );
 
   const handleAutoLayout = useCallback(() => {
@@ -624,24 +652,68 @@ const CanvasWorkspace: React.FC = () => {
     }, 60);
   };
 
-  // Resolve active table block for modal
+  // Resolve active table block across any canvas for modal
   const activeTableInfo = useMemo(() => {
     if (!tableModalState) return null;
-    const node = activeCanvas?.nodes.find(n => n.id === tableModalState.nodeId);
+    const canvas = project.canvases.find(c => c.id === tableModalState.canvasId);
+    const node = canvas?.nodes.find(n => n.id === tableModalState.nodeId);
     const block = node?.data.blocks.find(b => b.id === tableModalState.blockId);
-    if (!node || !block || block.kind !== 'table') return null;
-    return { node, block: block as TableBlock };
-  }, [activeCanvas, tableModalState]);
+    if (!canvas || !node || !block || block.kind !== 'table') return null;
+    return { canvasId: canvas.id, node, block: block as TableBlock };
+  }, [project.canvases, tableModalState]);
+
+  const handleSaveTableBlock = useCallback(
+    (canvasId: string, nodeId: string, blockId: string, patch: Partial<TableBlock>) => {
+      if (canvasId === useProjectStore.getState().project.activeCanvasId) {
+        updateBlock(nodeId, blockId, patch);
+        return;
+      }
+      useProjectStore.setState(s => ({
+        project: {
+          ...s.project,
+          canvases: s.project.canvases.map(c =>
+            c.id !== canvasId
+              ? c
+              : {
+                  ...c,
+                  nodes: c.nodes.map(n =>
+                    n.id !== nodeId
+                      ? n
+                      : {
+                          ...n,
+                          data: {
+                            ...n.data,
+                            blocks: n.data.blocks.map(b =>
+                              b.id === blockId ? ({ ...b, ...patch } as TableBlock) : b
+                            ),
+                            updatedAt: new Date().toISOString()
+                          }
+                        }
+                  )
+                }
+          ),
+          updatedAt: new Date().toISOString()
+        },
+        dirty: true
+      }));
+    },
+    [updateBlock]
+  );
 
   return (
     <CanvasNodeContext.Provider
       value={{
-        openTableModal: (nodeId, blockId) => setTableModalState({ nodeId, blockId }),
-        focusNode
+        openTableModal: (nodeId, blockId) =>
+          setTableModalState({ canvasId: project.activeCanvasId, nodeId, blockId }),
+        focusNode,
+        jumpToCanvasNode,
+        jumpToShortId
       }}
     >
       <div className="h-screen w-screen flex flex-col bg-slate-100 dark:bg-[#0d1117] text-slate-900 dark:text-slate-100">
         <TopToolbar
+          viewMode={viewMode}
+          onChangeViewMode={setViewMode}
           rightPanelTab={rightPanelTab}
           onToggleAssistant={() => setRightPanelTab(prev => (prev === 'assistant' ? 'inspector' : 'assistant'))}
           onSelectFolder={handleSelectFolder}
@@ -654,9 +726,18 @@ const CanvasWorkspace: React.FC = () => {
         />
 
         <div className="flex-1 flex min-h-0 overflow-hidden">
-          <SidebarTree />
+          {viewMode === 'table' ? (
+            <GlobalTableView
+              onJumpToNode={jumpToCanvasNode}
+              onOpenTableModal={(canvasId, nodeId, blockId) =>
+                setTableModalState({ canvasId, nodeId, blockId })
+              }
+            />
+          ) : (
+            <>
+              <SidebarTree />
 
-          <main ref={canvasRef} className="flex-1 relative min-w-0">
+              <main ref={canvasRef} className="flex-1 relative min-w-0">
             <ReactFlow
               nodes={activeCanvas?.nodes ?? []}
               edges={activeCanvas?.edges ?? []}
@@ -765,8 +846,11 @@ const CanvasWorkspace: React.FC = () => {
             </div>
             {rightPanelTab === 'inspector' ? (
               <InspectorPanel
-                onOpenTableModal={(nodeId, blockId) => setTableModalState({ nodeId, blockId })}
+                onOpenTableModal={(nodeId, blockId) =>
+                  setTableModalState({ canvasId: project.activeCanvasId, nodeId, blockId })
+                }
                 onFocusNode={focusNode}
+                onJumpToCanvasNode={jumpToCanvasNode}
                 onNotify={showToast}
               />
             ) : (
@@ -779,6 +863,8 @@ const CanvasWorkspace: React.FC = () => {
               />
             )}
           </section>
+            </>
+          )}
         </div>
 
         {aiSettingsOpen && (
@@ -882,7 +968,10 @@ const CanvasWorkspace: React.FC = () => {
           <TableModal
             block={activeTableInfo.block}
             nodeTitle={activeTableInfo.node.data.title}
-            onSave={patch => updateBlock(activeTableInfo.node.id, activeTableInfo.block.id, patch)}
+            project={project}
+            onSave={patch =>
+              handleSaveTableBlock(activeTableInfo.canvasId, activeTableInfo.node.id, activeTableInfo.block.id, patch)
+            }
             onClose={() => setTableModalState(null)}
           />
         )}

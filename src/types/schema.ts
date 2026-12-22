@@ -1,7 +1,7 @@
 import type { Node, Edge } from '@xyflow/react';
 
-export const APP_VERSION = 'v1.2';
-export const SCHEMA_VERSION = '1.2';
+export const APP_VERSION = 'v1.3';
+export const SCHEMA_VERSION = '1.3';
 
 export type NodeCategory =
   | 'flow'
@@ -76,11 +76,14 @@ export interface MarkdownBlock {
   content: string;
 }
 
+export type TableColumnType = 'text' | 'number' | 'tag';
+
 export interface TableBlock {
   id: string;
   kind: 'table';
   title: string;
   columns: string[];
+  columnTypes?: TableColumnType[];
   rows: string[][];
 }
 
@@ -106,6 +109,11 @@ export interface CustomPort {
   label: string;
 }
 
+export interface PortalTargetRef {
+  canvasId: string;
+  nodeId: string;
+}
+
 export interface GameNodeData extends Record<string, unknown> {
   shortId: string;
   title: string;
@@ -113,6 +121,7 @@ export interface GameNodeData extends Record<string, unknown> {
   status: DevStatus;
   blocks: ContentBlock[];
   ports: CustomPort[];
+  portalTarget?: PortalTargetRef;
   updatedAt: string;
 }
 
