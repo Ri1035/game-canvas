@@ -1,10 +1,12 @@
 use base64::engine::general_purpose::STANDARD as BASE64_STANDARD;
 use base64::Engine;
+use futures_util::StreamExt;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::fs;
 use std::path::{Component, Path, PathBuf};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use tauri::ipc::Channel;
 use tauri::{AppHandle, Manager};
 use tauri_plugin_dialog::DialogExt;
 
@@ -48,6 +50,30 @@ impl Default for AiSettings {
 pub struct ChatMessage {
     pub role: String,
     pub content: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase", tag = "event", content = "data")]
+pub enum StreamChunkEvent {
+    Delta(String),
+    Done,
+}
+
+fn parse_sse_delta(line: &str) -> Option<String> {
+    let trimmed = line.trim();
+    if trimmed.is_empty() || trimmed.starts_with(':') {
+        return None;
+    }
+    let payload = trimmed.strip_prefix("data:")?.trim();
+    if payload.is_empty() || payload == "[DONE]" {
+        return None;
+    }
+    let parsed: serde_json::Value = serde_json::from_str(payload).ok()?;
+    parsed
+        .pointer("/choices/0/delta/content")
+        .and_then(|v| v.as_str())
+        .filter(|s| !s.is_empty())
+        .map(|s| s.to_string())
 }
 
 #[derive(Debug, Serialize)]
@@ -713,6 +739,124 @@ async fn ai_chat_completion(
     Ok(content.to_string())
 }
 
+#[tauri::command]
+async fn ai_chat_completion_stream(
+    base_url: String,
+    api_key: String,
+    model: String,
+    messages: Vec<ChatMessage>,
+    temperature: f32,
+    on_event: Channel<StreamChunkEvent>,
+) -> Result<String, String> {
+    if model.trim().is_empty() {
+        return Err("请先配置模型名称".to_string());
+    }
+    let url = normalize_openai_endpoint(&base_url, "chat/completions")?;
+    let client = reqwest::Client::builder()
+        .connect_timeout(Duration::from_secs(20))
+        .build()
+        .map_err(|e| format!("初始化 HTTP 客户端失败: {e}"))?;
+
+    let payload = serde_json::json!({
+        "model": model.trim(),
+        "messages": messages,
+        "temperature": temperature.clamp(0.0, 2.0),
+        "stream": true
+    });
+
+    let mut req = client.post(&url).json(&payload);
+    if !api_key.trim().is_empty() {
+        req = req.bearer_auth(api_key.trim());
+    }
+
+    let resp = req
+        .send()
+        .await
+        .map_err(|e| format!("请求模型接口失败 ({url}): {e}"))?;
+    let status = resp.status();
+    let content_type = resp
+        .headers()
+        .get(reqwest::header::CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("")
+        .to_lowercase();
+
+    if !status.is_success() {
+        let body = resp.text().await.unwrap_or_default();
+        let preview: String = body.chars().take(400).collect();
+        return Err(format!("模型接口返回错误 {status}: {preview}"));
+    }
+
+    if content_type.contains("application/json") {
+        let body = resp
+            .text()
+            .await
+            .map_err(|e| format!("读取模型响应失败: {e}"))?;
+        let parsed: serde_json::Value =
+            serde_json::from_str(&body).map_err(|e| format!("解析模型响应 JSON 失败: {e}"))?;
+        let content = parsed
+            .pointer("/choices/0/message/content")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "响应缺少 choices[0].message.content 字段".to_string())?
+            .to_string();
+        let _ = on_event.send(StreamChunkEvent::Delta(content.clone()));
+        let _ = on_event.send(StreamChunkEvent::Done);
+        return Ok(content);
+    }
+
+    let mut stream = resp.bytes_stream();
+    let mut line_buf: Vec<u8> = Vec::new();
+    let mut accumulated = String::new();
+    let mut saw_sse = false;
+    let mut raw_fallback: Vec<u8> = Vec::new();
+
+    while let Some(item) = stream.next().await {
+        let chunk = item.map_err(|e| format!("读取流式响应中断: {e}"))?;
+        if !saw_sse && raw_fallback.len() < 128 * 1024 {
+            raw_fallback.extend_from_slice(&chunk);
+        }
+        line_buf.extend_from_slice(&chunk);
+        while let Some(pos) = line_buf.iter().position(|&b| b == b'\n') {
+            let line_bytes: Vec<u8> = line_buf.drain(..=pos).collect();
+            let line = String::from_utf8_lossy(&line_bytes);
+            if line.trim_start().starts_with("data:") {
+                saw_sse = true;
+            }
+            if let Some(delta) = parse_sse_delta(&line) {
+                accumulated.push_str(&delta);
+                let _ = on_event.send(StreamChunkEvent::Delta(delta));
+            }
+        }
+    }
+
+    if !line_buf.is_empty() {
+        let line = String::from_utf8_lossy(&line_buf);
+        if line.trim_start().starts_with("data:") {
+            saw_sse = true;
+        }
+        if let Some(delta) = parse_sse_delta(&line) {
+            accumulated.push_str(&delta);
+            let _ = on_event.send(StreamChunkEvent::Delta(delta));
+        }
+    }
+
+    if !saw_sse && accumulated.is_empty() && !raw_fallback.is_empty() {
+        let raw_text = String::from_utf8_lossy(&raw_fallback);
+        if let Ok(parsed) = serde_json::from_str::<serde_json::Value>(&raw_text) {
+            if let Some(content) = parsed
+                .pointer("/choices/0/message/content")
+                .and_then(|v| v.as_str())
+            {
+                accumulated = content.to_string();
+                let _ = on_event.send(StreamChunkEvent::Delta(accumulated.clone()));
+            }
+        }
+    }
+
+    let _ = on_event.send(StreamChunkEvent::Done);
+    Ok(accumulated)
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -732,6 +876,7 @@ pub fn run() {
             save_ai_settings,
             ai_list_models,
             ai_chat_completion,
+            ai_chat_completion_stream,
             pick_markdown_files,
             load_custom_templates,
             save_custom_templates
@@ -831,5 +976,24 @@ mod tests {
         assert_eq!(list.len(), 1);
         assert_eq!(list[0].file_name, snap.file_name);
         let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn parse_sse_delta_handles_data_done_and_comments() {
+        assert_eq!(parse_sse_delta(": keep-alive"), None);
+        assert_eq!(parse_sse_delta(""), None);
+        assert_eq!(parse_sse_delta("data: [DONE]"), None);
+        assert_eq!(
+            parse_sse_delta(r#"data: {"choices":[{"delta":{"content":"你好"}}]}"#),
+            Some("你好".to_string())
+        );
+        assert_eq!(
+            parse_sse_delta(r#"data: {"choices":[{"delta":{}}]}"#),
+            None
+        );
+        assert_eq!(
+            parse_sse_delta(r#"data:{"choices":[{"delta":{"content":"世界"}}]}"#),
+            Some("世界".to_string())
+        );
     }
 }

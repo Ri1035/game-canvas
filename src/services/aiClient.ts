@@ -1,4 +1,4 @@
-import { invoke, isTauri } from '@tauri-apps/api/core';
+import { Channel, invoke, isTauri } from '@tauri-apps/api/core';
 
 export interface AiSettings {
   presetId: string;
@@ -162,4 +162,132 @@ export async function requestChatCompletion(
     throw new Error('响应缺少 choices[0].message.content 字段');
   }
   return content;
+}
+
+type StreamChunkEvent =
+  | { event: 'delta'; data: string }
+  | { event: 'done' };
+
+function extractSseDelta(line: string): string | null {
+  const trimmed = line.trim();
+  if (!trimmed || trimmed.startsWith(':')) return null;
+  if (!trimmed.startsWith('data:')) return null;
+  const payload = trimmed.slice(5).trim();
+  if (!payload || payload === '[DONE]') return null;
+  try {
+    const parsed = JSON.parse(payload) as { choices?: { delta?: { content?: string } }[] };
+    const delta = parsed.choices?.[0]?.delta?.content;
+    return typeof delta === 'string' && delta.length > 0 ? delta : null;
+  } catch {
+    return null;
+  }
+}
+
+export async function requestChatCompletionStream(
+  settings: AiSettings,
+  messages: ChatMessage[],
+  onDelta: (chunk: string) => void,
+  signal?: AbortSignal
+): Promise<string> {
+  if (!settings.model.trim()) {
+    throw new Error('请先在设置中填写模型名称');
+  }
+  if (isTauri()) {
+    const channel = new Channel<StreamChunkEvent>();
+    channel.onmessage = msg => {
+      if (msg.event === 'delta' && !signal?.aborted) {
+        onDelta(msg.data);
+      }
+    };
+    return invoke<string>('ai_chat_completion_stream', {
+      baseUrl: settings.baseUrl,
+      apiKey: settings.apiKey,
+      model: settings.model,
+      messages,
+      temperature: settings.temperature,
+      onEvent: channel
+    });
+  }
+
+  const url = normalizeUrl(settings.baseUrl, 'chat/completions');
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+  if (settings.apiKey.trim()) headers.Authorization = `Bearer ${settings.apiKey.trim()}`;
+  const resp = await fetch(url, {
+    method: 'POST',
+    headers,
+    signal,
+    body: JSON.stringify({
+      model: settings.model.trim(),
+      messages,
+      temperature: settings.temperature,
+      stream: true
+    })
+  });
+  if (!resp.ok) {
+    const text = await resp.text();
+    throw new Error(`模型接口返回错误 ${resp.status}: ${text.slice(0, 300)}`);
+  }
+
+  const contentType = (resp.headers.get('content-type') || '').toLowerCase();
+  if (contentType.includes('application/json') || !resp.body) {
+    const text = await resp.text();
+    const parsed = JSON.parse(text) as { choices?: { message?: { content?: string } }[] };
+    const content = parsed.choices?.[0]?.message?.content;
+    if (typeof content !== 'string') {
+      throw new Error('响应缺少 choices[0].message.content 字段');
+    }
+    onDelta(content);
+    return content;
+  }
+
+  const reader = resp.body.getReader();
+  const decoder = new TextDecoder('utf-8');
+  let buffer = '';
+  let accumulated = '';
+  let sawSse = false;
+  let rawFallback = '';
+
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    const text = decoder.decode(value, { stream: true });
+    if (!sawSse && rawFallback.length < 131072) {
+      rawFallback += text;
+    }
+    buffer += text;
+    let newlineIdx = buffer.indexOf('\n');
+    while (newlineIdx !== -1) {
+      const line = buffer.slice(0, newlineIdx);
+      buffer = buffer.slice(newlineIdx + 1);
+      if (line.trimStart().startsWith('data:')) sawSse = true;
+      const delta = extractSseDelta(line);
+      if (delta) {
+        accumulated += delta;
+        onDelta(delta);
+      }
+      newlineIdx = buffer.indexOf('\n');
+    }
+  }
+
+  const tail = decoder.decode();
+  if (tail) buffer += tail;
+  if (buffer.trim()) {
+    if (buffer.trimStart().startsWith('data:')) sawSse = true;
+    const delta = extractSseDelta(buffer);
+    if (delta) {
+      accumulated += delta;
+      onDelta(delta);
+    }
+  }
+
+  if (!sawSse && !accumulated && rawFallback.trim()) {
+    const parsed = JSON.parse(rawFallback) as { choices?: { message?: { content?: string } }[] };
+    const content = parsed.choices?.[0]?.message?.content;
+    if (typeof content === 'string') {
+      accumulated = content;
+      onDelta(content);
+    }
+  }
+
+  return accumulated;
 }

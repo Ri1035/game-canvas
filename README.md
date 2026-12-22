@@ -6,7 +6,7 @@
 
 ## 版本与仓库
 
-- 当前版本：`v1.4`
+- 当前版本：`v1.5`
 - 版本规则：两段版本号，逢 10 进 1（`v1.0` → `v1.1` → … → `v1.9` → `v2.0`）
 - 变更日志：[CHANGELOG.md](CHANGELOG.md)
 - 开发路线图：[docs/PLAN.md](docs/PLAN.md)
@@ -30,13 +30,13 @@
 - **内置智能助手与画布补丁引擎**：
   - 支持 **Ollama**、**LM Studio**、**OpenAI 兼容**、**DeepSeek** 预设，桌面端经由 Rust `reqwest` 转发避免 CORS；API Key 独立存于系统应用配置目录，绝不写入 `project.json`。
   - 标准化画布补丁协议（`create_nodes` / `update_nodes` / `delete_nodes` / `create_edges` / `delete_edges` / `auto_layout`），整批修改支持单步 `Ctrl+Z` 完全撤销。
-  - 内置扩写选中节点、灵感批量建图、离线静态逻辑体检（点击跳转定位）、体检并修补、跨表数值验算，以及离线导出 `exports/TASK_PROMPT.md` 施工包。
+  - 内置扩写选中节点、灵感批量建图、离线静态逻辑体检（点击跳转定位）、体检并修补、跨表数值验算，以及离线导出 `exports/TASK_PROMPT.md` 施工包；支持 **SSE 流式输出**与中途停止（桌面端经由 Tauri v2 `Channel` 转发）。
 - **审阅、推演与实时体检**：
   - 多视角滤镜（全部 / 流程 / UI / 数值）与上下游影响链 **Trace** 高亮（快捷键 `T`）。
   - 悬浮钉选参考窗（Pin）与双画布对比分屏。
   - **流程步进推演模式（Walkthrough）**，沿连线分支模拟玩家动线并支持回退。
   - 底部状态栏实时结构体检（孤岛、死胡同 UI、断链、失效代理、重复短 ID），点击直接定位。
-- **单步撤销与双主题**：`Ctrl+Z` / `Ctrl+Y` 撤销重做，默认暗黑工作台与一键浅色切换。
+- **单步撤销、自动保存与双主题**：`Ctrl+Z` / `Ctrl+Y` 撤销重做，改动后 1.5s 节流自动保存（底部状态栏可一键开关并显示保存时间），默认暗黑工作台与一键浅色切换。
 
 ## 本地项目目录结构
 
@@ -101,7 +101,7 @@ npm run tauri:build
 
 ## 换设备接手清单
 
-- **仓库与分支**：`https://github.com/Ri1035/game-canvas.git`（分支 `main`，最新代码标签 `v1.4`）。
+- **仓库与分支**：`https://github.com/Ri1035/game-canvas.git`（分支 `main`，最新代码标签 `v1.5`）。
 - **新设备准备**：
   1. 安装 Node.js `18+`；如需桌面端，再安装 Rust（`stable-x86_64-pc-windows-msvc`，确保 `%USERPROFILE%\.cargo\bin` 在 `PATH` 中）、VS C++ Build Tools（含 Windows SDK）及 WebView2 Runtime。
   2. 执行 `git clone https://github.com/Ri1035/game-canvas.git`、`cd game-canvas`、`npm install`。

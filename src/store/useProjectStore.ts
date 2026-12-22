@@ -365,7 +365,8 @@ export const useProjectStore = create<ProjectStore>((set, get) => ({
   setSelectedNodeId: (selectedNodeId) => set({ selectedNodeId, selectedEdgeId: null }),
   setSelectedEdgeId: (selectedEdgeId) => set({ selectedEdgeId, selectedNodeId: null }),
 
-  onNodesChange: (changes) =>
+  onNodesChange: (changes) => {
+    const isContentMutation = changes.some(c => c.type !== 'select' && c.type !== 'dimensions');
     set(s => ({
       project: {
         ...s.project,
@@ -374,12 +375,14 @@ export const useProjectStore = create<ProjectStore>((set, get) => ({
             ? { ...c, nodes: applyNodeChanges(changes, c.nodes) }
             : c
         ),
-        updatedAt: new Date().toISOString()
+        updatedAt: isContentMutation ? new Date().toISOString() : s.project.updatedAt
       },
-      dirty: true
-    })),
+      dirty: isContentMutation ? true : s.dirty
+    }));
+  },
 
-  onEdgesChange: (changes) =>
+  onEdgesChange: (changes) => {
+    const isContentMutation = changes.some(c => c.type !== 'select');
     set(s => ({
       project: {
         ...s.project,
@@ -388,10 +391,11 @@ export const useProjectStore = create<ProjectStore>((set, get) => ({
             ? { ...c, edges: applyEdgeChanges(changes, c.edges) }
             : c
         ),
-        updatedAt: new Date().toISOString()
+        updatedAt: isContentMutation ? new Date().toISOString() : s.project.updatedAt
       },
-      dirty: true
-    })),
+      dirty: isContentMutation ? true : s.dirty
+    }));
+  },
 
   onConnect: (connection) => {
     if (!connection.source || !connection.target || connection.source === connection.target) return;

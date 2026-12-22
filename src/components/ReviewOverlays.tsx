@@ -209,7 +209,7 @@ export const WalkthroughOverlay: React.FC<WalkthroughOverlayProps> = ({
   const firstMd = current.data.blocks.find(b => b.kind === 'markdown');
 
   return (
-    <div className="fixed bottom-9 left-1/2 -translate-x-1/2 z-40 w-[min(560px,calc(100%-32px))] rounded-2xl bg-white/95 dark:bg-[#161b22]/95 backdrop-blur border border-emerald-500/60 shadow-2xl p-3.5 text-xs space-y-2.5">
+    <div className="absolute bottom-3 left-1/2 -translate-x-1/2 z-30 w-[calc(100%-24px)] max-w-[520px] rounded-2xl bg-white/95 dark:bg-[#161b22]/95 backdrop-blur border border-emerald-500/60 shadow-2xl p-3 text-xs space-y-2">
       <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-1.5 min-w-0">
           <Play className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
@@ -300,7 +300,7 @@ export const SplitCanvasPane: React.FC<SplitCanvasPaneProps> = ({
   if (!targetCanvas) return null;
 
   return (
-    <aside className="w-60 shrink-0 border-l border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0f141b] flex flex-col min-h-0 overflow-hidden">
+    <aside className="w-52 xl:w-60 shrink-0 border-l border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0f141b] flex flex-col min-h-0 overflow-hidden">
       <div className="px-3 py-2 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2 shrink-0">
         <select
           value={targetCanvas.id}
@@ -361,10 +361,20 @@ export const SplitCanvasPane: React.FC<SplitCanvasPaneProps> = ({
 interface StatusBarProps {
   project: ProjectData;
   issues: LintIssue[];
+  autoSaveEnabled: boolean;
+  lastSavedAt: string | null;
+  onToggleAutoSave: () => void;
   onJumpToIssue: (issue: LintIssue) => void;
 }
 
-export const StatusBar: React.FC<StatusBarProps> = ({ project, issues, onJumpToIssue }) => {
+export const StatusBar: React.FC<StatusBarProps> = ({
+  project,
+  issues,
+  autoSaveEnabled,
+  lastSavedAt,
+  onToggleAutoSave,
+  onJumpToIssue
+}) => {
   const [open, setOpen] = useState(false);
   const totalNodes = project.canvases.reduce((acc, c) => acc + c.nodes.length, 0);
   const totalEdges = project.canvases.reduce((acc, c) => acc + c.edges.length, 0);
@@ -378,6 +388,17 @@ export const StatusBar: React.FC<StatusBarProps> = ({ project, issues, onJumpToI
         <span>画布 {project.canvases.length}</span>
         <span>节点 {totalNodes}</span>
         <span>连线 {totalEdges}</span>
+        <button
+          type="button"
+          onClick={onToggleAutoSave}
+          className={`hidden sm:inline-flex items-center gap-1 hover:text-slate-800 dark:hover:text-slate-100 ${
+            autoSaveEnabled ? 'text-emerald-600 dark:text-emerald-400' : 'text-slate-400'
+          }`}
+          title="点击切换自动保存（改动后 1.5s 节流落盘）"
+        >
+          <span>{autoSaveEnabled ? '自动保存: 开' : '自动保存: 关'}</span>
+          {lastSavedAt && <span className="opacity-80">({lastSavedAt})</span>}
+        </button>
       </div>
 
       <button

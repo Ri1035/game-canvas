@@ -2,6 +2,24 @@
 
 版本号严格采用两段格式（逢 10 进 1）：`v1.0` → `v1.1` → … → `v1.9` → `v2.0`。
 
+## v1.5 (2026-12-22)
+
+### 新增
+- 新增 **SSE 流式对话输出**：
+  - Rust 后端（[src-tauri/src/lib.rs](src-tauri/src/lib.rs)）启用 `reqwest` `stream` 特性并引入 `futures-util`，新增 `ai_chat_completion_stream` 命令（基于 Tauri v2 `Channel` 推送增量 delta），采用字节行缓冲避免多字节中文 UTF-8 跨分片乱码，并在服务端忽略 `stream: true` 返回普通 JSON 时自动回退；配套新增 `parse_sse_delta_handles_data_done_and_comments` 单元测试（共 7 项全通）。
+  - 前端客户端（[src/services/aiClient.ts](src/services/aiClient.ts)）新增 `requestChatCompletionStream`（桌面端走 `Channel`，浏览器预览端走 `fetch` + `ReadableStream` + `AbortSignal`）；[src/components/AssistantPanel.tsx](src/components/AssistantPanel.tsx) 新增实时流式气泡、脉冲光标、自动滚底与「停止」按钮。
+- 新增**节流自动保存与状态显示**：[src/App.tsx](src/App.tsx) 在初始化加载完成后监听 `dirty` 状态，变动 1.5 秒后静默落盘（桌面端仅在已绑定项目目录时写入 `project.json`，预览端写入 `localStorage`）；[src/components/ReviewOverlays.tsx](src/components/ReviewOverlays.tsx) 底部状态栏新增可点击的「自动保存: 开/关」开关及最近保存时间显示。
+
+### 修复
+- 修复 [src/store/useProjectStore.ts](src/store/useProjectStore.ts) `onNodesChange` / `onEdgesChange` 在仅选中或初始尺寸测量（`select` / `dimensions`）时误标记 `dirty: true` 导致启动即出现「未保存」徽章的问题。
+- 修复窄屏（`1024×680`）同时开启分屏对照与流程推演时 `WalkthroughOverlay` 遮挡右侧检查器底边与底部控件的问题（改为画布容器内 `absolute bottom-3` 锚定，并收紧分屏与检查器窄屏宽度：`SplitCanvasPane` `w-52 xl:w-60`，右侧栏 `w-64 xl:w-80`）。
+
+### 优化
+- 在 [vite.config.ts](vite.config.ts) 配置 Vite 6 函数式 `manualChunks`，将 `react` / `zustand`、`@xyflow` / `@dagrejs`、`lucide-react` 独立拆包，消除构建体积 >500 kB 警告（`index` 主包降至 `174.87 kB`）。
+
+### 变更
+- 升级应用与项目数据版本至 `v1.5`（`Cargo.toml` / `package.json` 机器清单因工具链 SemVer 限制记为 `1.5.0`）。
+
 ## v1.4 (2026-12-22)
 
 ### 修复（全面项目审查）

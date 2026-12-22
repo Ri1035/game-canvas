@@ -69,6 +69,7 @@ const CanvasWorkspace: React.FC = () => {
     project,
     projectDir,
     theme,
+    dirty,
     selectedNodeId,
     onNodesChange,
     onEdgesChange,
@@ -97,6 +98,22 @@ const CanvasWorkspace: React.FC = () => {
   const connectOriginRef = useRef<ConnectOrigin | null>(null);
   const canvasRef = useRef<HTMLElement | null>(null);
   const prevCanvasIdRef = useRef<string>(project.activeCanvasId);
+  const hydratedRef = useRef(false);
+  const autoSaveTimerRef = useRef<number | null>(null);
+  const [autoSaveEnabled, setAutoSaveEnabled] = useState<boolean>(() => {
+    try {
+      const saved = localStorage.getItem('koka_nodemap_autosave');
+      return saved === null ? true : saved === '1';
+    } catch {
+      return true;
+    }
+  });
+  const [lastSavedAt, setLastSavedAt] = useState<string | null>(null);
+
+  const formatClockNow = useCallback(() => {
+    const d = new Date();
+    return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}:${String(d.getSeconds()).padStart(2, '0')}`;
+  }, []);
 
   const [tableModalState, setTableModalState] = useState<{ canvasId: string; nodeId: string; blockId: string } | null>(null);
   const [viewMode, setViewMode] = useState<'canvas' | 'table'>('canvas');
@@ -136,6 +153,19 @@ const CanvasWorkspace: React.FC = () => {
       toastTimerRef.current = null;
     }, 3000);
   }, []);
+
+  const handleToggleAutoSave = useCallback(() => {
+    setAutoSaveEnabled(prev => {
+      const next = !prev;
+      try {
+        localStorage.setItem('koka_nodemap_autosave', next ? '1' : '0');
+      } catch {
+        // Ignore storage errors
+      }
+      showToast(next ? '已开启自动保存（改动后 1.5s 落盘）' : '已关闭自动保存');
+      return next;
+    });
+  }, [showToast]);
 
   const activeCanvas = useMemo(
     () => project.canvases.find(c => c.id === project.activeCanvasId) ?? project.canvases[0],
@@ -210,11 +240,42 @@ const CanvasWorkspace: React.FC = () => {
           loadProjectData(saved, null);
         }
       }
+      if (!cancelled) {
+        hydratedRef.current = true;
+      }
     })();
     return () => {
       cancelled = true;
     };
   }, [loadProjectData, setCustomTemplates, setProjectDir, showToast]);
+
+  // Debounced auto-save (skips desktop mode until a project folder is bound)
+  useEffect(() => {
+    if (!hydratedRef.current || !dirty || !autoSaveEnabled) return;
+    if (fsAdapter.isDesktop() && !projectDir) return;
+    if (autoSaveTimerRef.current !== null) {
+      window.clearTimeout(autoSaveTimerRef.current);
+    }
+    const targetUpdatedAt = project.updatedAt;
+    autoSaveTimerRef.current = window.setTimeout(async () => {
+      autoSaveTimerRef.current = null;
+      try {
+        await fsAdapter.saveProject(projectDir, useProjectStore.getState().project);
+        setLastSavedAt(formatClockNow());
+        if (useProjectStore.getState().project.updatedAt === targetUpdatedAt) {
+          markSaved();
+        }
+      } catch (err) {
+        showToast(`自动保存失败：${String(err)}`);
+      }
+    }, 1500);
+    return () => {
+      if (autoSaveTimerRef.current !== null) {
+        window.clearTimeout(autoSaveTimerRef.current);
+        autoSaveTimerRef.current = null;
+      }
+    };
+  }, [autoSaveEnabled, dirty, formatClockNow, markSaved, project.updatedAt, projectDir, showToast]);
 
   // Fit viewport smoothly whenever active canvas changes
   useEffect(() => {
@@ -261,12 +322,13 @@ const CanvasWorkspace: React.FC = () => {
         setProjectDir(dir);
       }
       const loc = await fsAdapter.saveProject(dir, useProjectStore.getState().project);
+      setLastSavedAt(formatClockNow());
       markSaved();
       showToast(`已保存至 ${loc}`);
     } catch (err) {
       showToast(`保存失败：${String(err)}`);
     }
-  }, [markSaved, projectDir, setProjectDir, showToast]);
+  }, [formatClockNow, markSaved, projectDir, setProjectDir, showToast]);
 
   const handleExportMarkdown = useCallback(async () => {
     try {
@@ -934,7 +996,7 @@ const CanvasWorkspace: React.FC = () => {
                 />
               )}
 
-              <section className="w-72 xl:w-80 shrink-0 border-l border-slate-200 dark:border-slate-800 bg-white dark:bg-[#161b22] flex flex-col min-h-0 overflow-hidden">
+              <section className="w-64 xl:w-80 shrink-0 border-l border-slate-200 dark:border-slate-800 bg-white dark:bg-[#161b22] flex flex-col min-h-0 overflow-hidden">
                 <div className="grid grid-cols-2 border-b border-slate-200 dark:border-slate-800 text-xs shrink-0">
                   <button
                     type="button"
@@ -989,6 +1051,9 @@ const CanvasWorkspace: React.FC = () => {
         <StatusBar
           project={project}
           issues={lintIssues}
+          autoSaveEnabled={autoSaveEnabled}
+          lastSavedAt={lastSavedAt}
+          onToggleAutoSave={handleToggleAutoSave}
           onJumpToIssue={handleJumpToIssue}
         />
 

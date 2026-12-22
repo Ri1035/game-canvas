@@ -71,17 +71,22 @@
 - 新增多视角滤镜、上下游影响链 Trace（快捷键 `T`）、悬浮钉选参考窗、双画布对比分屏、流程步进推演 Walkthrough 及底部状态栏实时结构体检。
 - 拆分 `src/components/CanvasModals.tsx` 降低 `src/App.tsx` 复杂度。
 
-### 后续演进建议（v1.5+）
-- 按需执行 `npm run tauri:build` 产出 Windows 正式安装包并完成原生任务栏图标与文件弹窗验收。
+### v1.5（已完成）：SSE 流式输出、自动保存、分包优化与窄屏推演修复
+- Rust 后端启用 `reqwest` `stream` + `futures-util`，新增 `ai_chat_completion_stream`（Tauri v2 `Channel` + UTF-8 字节行缓冲 + JSON 回退）；前端支持流式气泡、脉冲光标与「停止」按钮。
+- 新增 1.5 秒节流自动保存（底部状态栏可开关并显示保存时间），并修复 React Flow 初始 `select`/`dimensions` 误触发「未保存」的问题。
+- 优化 `vite.config.ts` 函数式 `manualChunks` 拆分 `react-vendor` / `graph-vendor` / `icons-vendor`，消除 >500 kB 构建警告。
+- 修复 `1024×680` 窄屏同时开启分屏与推演时的浮层遮挡（`WalkthroughOverlay` 锚定画布内底部并优化侧栏响应宽度）。
+
+### 后续演进建议（v1.6+）
+- 优化智能助手 `create_nodes` 未指定 `auto_layout` 时的默认落点避让，防止新节点叠放在已有节点下方。
 - 完成真实桌面窗口交互验收（`npm run tauri:dev`）：原生目录选择、`assets/` 归档与重启后 `convertFileSrc` 回显、`exports/` 与 `.snapshots/` 读写、`pick_markdown_files` 多选、跨项目 `custom_templates.json` 持久化。
-- 使用真实本地/在线端点（Ollama / LM Studio / OpenAI 兼容 / DeepSeek）验证 Rust `reqwest` 代理与模型列表拉取。
+- 使用真实本地/在线端点（Ollama / LM Studio / OpenAI 兼容 / DeepSeek）验证 Rust `reqwest` 代理、模型列表拉取与 SSE 流式传输。
 - 按需在开发机安装 `clippy`（`rustup component add clippy`）补齐 Rust 静态检查。
-- 窄屏布局细化：最小窗口宽度（`1024×680`）下同时开启分屏对照与流程推演时，将 `WalkthroughOverlay` 改为锚定画布主容器内底部，避免遮挡右侧检查器底边与画布右下角控件。
-- 结合实际游戏策划项目反馈，按两段版本号（`v1.5` ~ `v1.9` → `v2.0`）持续迭代：Vite 分包优化（当前 JS 主包约 `578 kB`）、流式 SSE 输出、跨画布直连线与自动保存节流等。
+- 视 Demo 验收结果推进跨画布直连线，随后执行 `npm run tauri:build` 产出 Windows 正式安装包并验收原生任务栏图标。
 
 ## 5. 换设备交接检查表
 
-- **仓库基线**：`https://github.com/Ri1035/game-canvas.git`，分支 `main`，代码标签 `v1.4`（`1bb32f2`）。
-- **已验证（本地）**：`npm run build`（`tsc && vite build`）、`cargo test --manifest-path src-tauri/Cargo.toml`（6/6 通过，0 警告）、`ego-browser` 预览模式功能与 `1024×680` / `1280×720` 布局核查、全仓密钥与署名扫描。
+- **仓库基线**：`https://github.com/Ri1035/game-canvas.git`，分支 `main`，代码标签 `v1.5`。
+- **已验证（本地）**：`npm run build`（`tsc && vite build`，0 警告）、`cargo test --manifest-path src-tauri/Cargo.toml`（7/7 通过，0 警告）、`cargo build`（0 警告）、`ego-browser` 端到端核查（`1024×680` 窄屏分屏+推演无重叠、初始无误报未保存、自动保存与重载回显、本地 mock SSE 中文跨字节分片流式渲染 + 补丁应用 + 单步撤销）。
 - **未在当前环境验收**：桌面壳交互实测（`tauri:dev`）、安装包构建（`tauri:build`）、真实模型接口联调、`cargo clippy`。
 - **仓库外需单独备份/重配**：`%APPDATA%\com.ri1035.koka.nodemap\`（`settings.json`、`ai_settings.json`、`custom_templates.json`）及用户游戏设定项目目录（`project.json`、`assets/`、`exports/`、`.snapshots/`）。

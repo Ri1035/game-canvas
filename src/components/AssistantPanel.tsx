@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   AlertTriangle,
   Calculator,
@@ -8,10 +8,11 @@ import {
   Send,
   Settings,
   ShieldAlert,
+  Square,
   Stethoscope,
   Wand2
 } from 'lucide-react';
-import { requestChatCompletion, type AiSettings, type ChatMessage } from '../services/aiClient';
+import { requestChatCompletionStream, type AiSettings, type ChatMessage } from '../services/aiClient';
 import {
   AGENT_SYSTEM_PROMPT,
   applyCanvasPatch,
@@ -63,17 +64,48 @@ export const AssistantPanel: React.FC<AssistantPanelProps> = ({
   const { project, selectedNodeId, undo, past } = useProjectStore();
   const [input, setInput] = useState('');
   const [busy, setBusy] = useState(false);
+  const [streamingText, setStreamingText] = useState('');
+  const abortRef = useRef<AbortController | null>(null);
+  const cancelledRef = useRef(false);
+  const feedEndRef = useRef<HTMLDivElement | null>(null);
   const [feed, setFeed] = useState<FeedEntry[]>([
     {
       id: 'welcome',
       role: 'assistant',
-      text: '已就绪。支持直接修改画布（整批操作单步 Ctrl+Z 可撤回），也可先点击「本地体检」或「导出施工包」离线运行。'
+      text: '已就绪。支持流式输出与直接修改画布（整批操作单步 Ctrl+Z 可撤回），也可先点击「本地体检」或「导出施工包」离线运行。'
     }
   ]);
 
+  useEffect(() => {
+    feedEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
+  }, [feed.length, streamingText, busy]);
+
+  const handleStop = () => {
+    cancelledRef.current = true;
+    abortRef.current?.abort();
+    abortRef.current = null;
+    setBusy(false);
+    const partial = streamingText.trim();
+    setStreamingText('');
+    if (partial) {
+      setFeed(prev => [
+        ...prev,
+        {
+          id: uid(),
+          role: 'assistant',
+          text: `${partial}\n\n（已停止输出，未应用画布补丁）`
+        }
+      ]);
+    }
+  };
+
   const sendPrompt = async (userLabel: string, instruction: string) => {
     if (busy) return;
+    cancelledRef.current = false;
+    const controller = new AbortController();
+    abortRef.current = controller;
     setBusy(true);
+    setStreamingText('');
     setFeed(prev => [...prev, { id: uid(), role: 'user', text: userLabel }]);
 
     try {
@@ -82,10 +114,21 @@ export const AssistantPanel: React.FC<AssistantPanelProps> = ({
         { role: 'system', content: AGENT_SYSTEM_PROMPT },
         { role: 'user', content: `【当前画布上下文】\n${ctx}\n\n【用户指令】\n${instruction}` }
       ];
-      const raw = await requestChatCompletion(settings, messages);
+      const raw = await requestChatCompletionStream(
+        settings,
+        messages,
+        chunk => {
+          if (!cancelledRef.current) {
+            setStreamingText(prev => prev + chunk);
+          }
+        },
+        controller.signal
+      );
+      if (cancelledRef.current) return;
       const envelope = extractJsonPatch(raw);
       const mutated = hasPatchMutations(envelope.patch);
       const stats = mutated ? applyCanvasPatch(envelope.patch) : undefined;
+      setStreamingText('');
       setFeed(prev => [
         ...prev,
         {
@@ -99,6 +142,8 @@ export const AssistantPanel: React.FC<AssistantPanelProps> = ({
         onNotify(`画布已更新：${formatStats(stats)}（可 Ctrl+Z 撤销）`);
       }
     } catch (err) {
+      if (cancelledRef.current) return;
+      setStreamingText('');
       setFeed(prev => [
         ...prev,
         {
@@ -108,7 +153,10 @@ export const AssistantPanel: React.FC<AssistantPanelProps> = ({
         }
       ]);
     } finally {
-      setBusy(false);
+      abortRef.current = null;
+      if (!cancelledRef.current) {
+        setBusy(false);
+      }
     }
   };
 
@@ -321,11 +369,30 @@ export const AssistantPanel: React.FC<AssistantPanelProps> = ({
         })}
 
         {busy && (
-          <div className="flex items-center gap-2 text-[11px] text-slate-400 px-2 py-1">
-            <Loader2 className="w-3.5 h-3.5 animate-spin text-indigo-400" />
-            <span>正在调用模型并解析画布补丁...</span>
+          <div className="rounded-xl p-2.5 bg-slate-100 dark:bg-[#0d1117] border border-indigo-500/40 space-y-1.5">
+            <div className="flex items-center justify-between gap-2 text-[10px] text-indigo-500 dark:text-indigo-400">
+              <span className="flex items-center gap-1.5">
+                <Loader2 className="w-3 h-3 animate-spin" />
+                {streamingText ? '正在流式生成...' : '正在等待模型响应...'}
+              </span>
+              <button
+                type="button"
+                onClick={handleStop}
+                className="px-1.5 py-0.5 rounded bg-slate-200 dark:bg-slate-800 hover:bg-red-500/20 hover:text-red-400 flex items-center gap-1"
+                title="停止输出"
+              >
+                <Square className="w-2.5 h-2.5 fill-current" /> 停止
+              </button>
+            </div>
+            {streamingText && (
+              <div className="whitespace-pre-wrap break-words text-[11px] font-mono text-slate-600 dark:text-slate-300 max-h-48 overflow-y-auto leading-relaxed">
+                {streamingText}
+                <span className="inline-block w-1.5 h-3 ml-0.5 bg-indigo-400 animate-pulse align-middle" />
+              </div>
+            )}
           </div>
         )}
+        <div ref={feedEndRef} />
       </div>
 
       {/* Input */}
