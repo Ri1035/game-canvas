@@ -2,6 +2,24 @@
 
 版本号严格采用两段格式（逢 10 进 1）：`v1.0` → `v1.1` → … → `v1.9` → `v2.0`。
 
+## v2.0 (2026-12-22)（未发行，待确认后打标发行）
+
+### 修复
+- **根治 `dist/` 历史构建堆积问题**：排查发现 Node v24.13.0 在 Windows 中文目录路径下 `fs.rmSync({ recursive: true, force: true })` 会静默跳过删除（同时导致 Vite 6 默认 `emptyOutDir` 失效，堆积 44 个文件 / `8.3 MB`）。新增 [scripts/clean-dist.mjs](scripts/clean-dist.mjs)（基于 `readdirSync` / `unlinkSync` / `rmdirSync`）并在 [package.json](package.json) 挂载为 `prebuild`，同时在 [vite.config.ts](vite.config.ts) 显式声明 `emptyOutDir: true`。干净构建后 `dist/` 降至 **8 文件 / `675 KB`（`0.66 MB`）**，避免打包时误嵌入 `7.6 MB` 废文件。
+
+### 优化与重构
+- **Rust 发布包体瘦身配置**：在 [src-tauri/Cargo.toml](src-tauri/Cargo.toml) 新增 `[profile.release]`（`opt-level = "s"`、`lto = true`、`codegen-units = 1`、`strip = true`），不影响 `dev`/`test` 构建速度。
+- **拆分属性检查器**：将原 639 行 `src/components/InspectorPanel.tsx` 拆分为 [src/components/InspectorSubViews.tsx](src/components/InspectorSubViews.tsx)（`EdgeInspector`、`PortalNodeInspector`、`InspectorBlockList`）与精简后的 [src/components/InspectorPanel.tsx](src/components/InspectorPanel.tsx)（485 行）。
+
+### 新增
+- **跨画布代理反向引用列表（Back-links）**：在 [src/utils/graphAnalysis.ts](src/utils/graphAnalysis.ts) 新增纯函数 `findReferencingPortals`；选中源节点时，右侧检查器展示「被以下画布代理引用（N）」并支持一键跨画布跳转至代理节点；删除仍被代理引用的源节点时弹出失效代理警告提示。
+
+### 测试
+- 在 [src/__tests__/graphAnalysis.test.ts](src/__tests__/graphAnalysis.test.ts) 新增 `findReferencingPortals` 单元测试，Vitest 提升至 **5 文件 / 20 项全通**；Rust **8/8 全通**；`ego-browser` 实测 `DATA-03 ↔ PTR-DATA-03` 双向跨画布跳转正常。
+
+### 变更
+- 按逢 10 进 1 规则升级应用与项目数据版本至 `v2.0`（`Cargo.toml` / `package.json` 机器清单因工具链 SemVer 限制记为 `2.0.0`）。
+
 ## v1.9 (2026-12-22)（未发行，待确认后打标发行）
 
 ### 优化与重构

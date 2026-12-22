@@ -1,14 +1,10 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
-  ArrowLeft,
-  ArrowRight,
   BookmarkPlus,
   Crosshair,
   ExternalLink,
   FileText,
-  Image as ImageIcon,
   Lock,
-  Maximize2,
   Pin,
   Plus,
   Table2,
@@ -18,14 +14,14 @@ import {
 } from 'lucide-react';
 import {
   DEV_STATUS_META,
-  EDGE_TEMPLATES,
   NODE_TYPE_META,
   type DevStatus,
-  type ImagePreviewSize,
   type NodeCategory
 } from '../types/schema';
 import { useProjectStore } from '../store/useProjectStore';
 import { fsAdapter } from '../adapters/fsAdapter';
+import { findReferencingPortals } from '../utils/graphAnalysis';
+import { EdgeInspector, InspectorBlockList, PortalNodeInspector } from './InspectorSubViews';
 
 interface InspectorPanelProps {
   onOpenTableModal: (nodeId: string, blockId: string) => void;
@@ -35,12 +31,6 @@ interface InspectorPanelProps {
   isPinned: boolean;
   onNotify: (msg: string) => void;
 }
-
-const IMAGE_SIZES: { key: ImagePreviewSize; label: string }[] = [
-  { key: 'sm', label: '小' },
-  { key: 'md', label: '中' },
-  { key: 'lg', label: '大' }
-];
 
 export const InspectorPanel: React.FC<InspectorPanelProps> = ({
   onOpenTableModal,
@@ -77,7 +67,18 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
   const activeCanvas = project.canvases.find(c => c.id === project.activeCanvasId);
   const selectedNode = activeCanvas?.nodes.find(n => n.id === selectedNodeId) ?? null;
   const selectedEdge = activeCanvas?.edges.find(e => e.id === selectedEdgeId) ?? null;
-  const nodeMap = new Map((activeCanvas?.nodes ?? []).map(n => [n.id, n]));
+  const nodeMap = useMemo(
+    () => new Map((activeCanvas?.nodes ?? []).map(n => [n.id, n])),
+    [activeCanvas?.nodes]
+  );
+
+  const referencingPortals = useMemo(
+    () =>
+      selectedNode && !selectedNode.data.portalTarget
+        ? findReferencingPortals(project, project.activeCanvasId, selectedNode.id)
+        : [],
+    [project, selectedNode]
+  );
 
   const handleImageFile = async (nodeId: string, file: File) => {
     const reader = new FileReader();
@@ -116,76 +117,14 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
   };
 
   if (selectedEdge) {
-    const srcNode = nodeMap.get(selectedEdge.source);
-    const dstNode = nodeMap.get(selectedEdge.target);
     return (
-      <aside className="flex-1 min-h-0 p-4 flex flex-col gap-4 overflow-y-auto">
-        <div className="flex items-center justify-between">
-          <h3 className="text-sm font-bold">连线属性</h3>
-          <button
-            type="button"
-            onClick={() => deleteEdge(selectedEdge.id)}
-            className="text-xs text-red-500 dark:text-red-400 hover:text-red-300 flex items-center gap-1"
-          >
-            <Trash2 className="w-3.5 h-3.5" /> 删除连线
-          </button>
-        </div>
-
-        <div className="space-y-1.5 text-xs">
-          <button
-            type="button"
-            disabled={!srcNode}
-            onClick={() => srcNode && onFocusNode(srcNode.id)}
-            className="w-full px-2.5 py-1.5 rounded-lg bg-slate-100 dark:bg-[#0d1117] hover:bg-indigo-500/15 flex items-center justify-between gap-2 disabled:opacity-40"
-          >
-            <span className="truncate flex items-center gap-1.5">
-              <ArrowLeft className="w-3 h-3 text-cyan-400 shrink-0" />
-              起点：{srcNode ? `${srcNode.data.shortId} ${srcNode.data.title}` : selectedEdge.source}
-            </span>
-            <Crosshair className="w-3 h-3 shrink-0 text-slate-400" />
-          </button>
-          <button
-            type="button"
-            disabled={!dstNode}
-            onClick={() => dstNode && onFocusNode(dstNode.id)}
-            className="w-full px-2.5 py-1.5 rounded-lg bg-slate-100 dark:bg-[#0d1117] hover:bg-indigo-500/15 flex items-center justify-between gap-2 disabled:opacity-40"
-          >
-            <span className="truncate flex items-center gap-1.5">
-              <ArrowRight className="w-3 h-3 text-amber-400 shrink-0" />
-              终点：{dstNode ? `${dstNode.data.shortId} ${dstNode.data.title}` : selectedEdge.target}
-            </span>
-            <Crosshair className="w-3 h-3 shrink-0 text-slate-400" />
-          </button>
-        </div>
-
-        <div>
-          <label className="block text-xs text-slate-400 mb-1">自定义连线标签</label>
-          <input
-            type="text"
-            value={String(selectedEdge.label ?? '')}
-            onChange={e => updateEdge(selectedEdge.id, { label: e.target.value })}
-            placeholder="输入跳转或数据说明..."
-            className="w-full px-3 py-1.5 rounded-lg text-xs bg-slate-50 dark:bg-[#0d1117] border border-slate-300 dark:border-slate-700 focus:outline-none focus:border-indigo-500"
-          />
-        </div>
-
-        <div>
-          <label className="block text-xs text-slate-400 mb-2">一键套用连线模板（不限类型）</label>
-          <div className="grid grid-cols-2 gap-2">
-            {EDGE_TEMPLATES.map(tpl => (
-              <button
-                key={tpl.id}
-                type="button"
-                onClick={() => updateEdge(selectedEdge.id, { templateId: tpl.id })}
-                className="px-2.5 py-2 rounded-lg border border-slate-200 dark:border-slate-700 hover:border-indigo-500 text-xs text-left flex items-center gap-2"
-              >
-                <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ backgroundColor: tpl.color }} />
-                <span className="truncate">{tpl.label}</span>
-              </button>
-            ))}
-          </div>
-        </div>
-      </aside>
+      <EdgeInspector
+        edge={selectedEdge}
+        nodeMap={nodeMap}
+        onFocusNode={onFocusNode}
+        onUpdateEdge={updateEdge}
+        onDeleteEdge={deleteEdge}
+      />
     );
   }
 
@@ -203,45 +142,26 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
   const otherCanvases = project.canvases.filter(c => c.id !== project.activeCanvasId);
 
   if (data.portalTarget) {
-    const srcCanvas = project.canvases.find(c => c.id === data.portalTarget?.canvasId);
-    const srcNode = srcCanvas?.nodes.find(n => n.id === data.portalTarget?.nodeId);
     return (
-      <aside className="flex-1 min-h-0 p-4 flex flex-col gap-4 overflow-y-auto text-xs">
-        <div className="flex items-center justify-between">
-          <span className="font-mono font-bold text-indigo-400 flex items-center gap-1">
-            <ExternalLink className="w-3.5 h-3.5" /> 跨画布代理节点
-          </span>
-          <button
-            type="button"
-            onClick={() => deleteNode(selectedNode.id)}
-            className="text-red-500 dark:text-red-400 hover:underline flex items-center gap-1"
-          >
-            <Trash2 className="w-3.5 h-3.5" /> 删除代理
-          </button>
-        </div>
-        <div className="rounded-xl p-3 bg-indigo-500/10 border border-indigo-500/30 space-y-2">
-          <div className="text-slate-400 text-[11px]">源节点（内容实时同步）</div>
-          <div className="font-semibold text-sm">{srcNode ? `${srcNode.data.shortId} · ${srcNode.data.title}` : '源节点已不存在'}</div>
-          <div className="text-[11px] text-slate-400">所在画布：{srcCanvas?.name ?? data.portalTarget.canvasId}</div>
-          {srcNode && (
-            <button
-              type="button"
-              onClick={() => onJumpToCanvasNode(data.portalTarget!.canvasId, data.portalTarget!.nodeId)}
-              className="w-full py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white font-semibold flex items-center justify-center gap-1.5"
-            >
-              <Crosshair className="w-3.5 h-3.5" /> 跨画布跳转编辑源节点
-            </button>
-          )}
-        </div>
-        <p className="text-[11px] text-slate-400 leading-relaxed">
-          代理节点会实时镜像源节点的标题、状态与全部内容块，也可在当前画布中参与连线。
-        </p>
-      </aside>
+      <PortalNodeInspector
+        node={selectedNode}
+        project={project}
+        onJumpToCanvasNode={onJumpToCanvasNode}
+        onDeleteNode={deleteNode}
+      />
     );
   }
 
   const incomingEdges = (activeCanvas?.edges ?? []).filter(e => e.target === selectedNode.id);
   const outgoingEdges = (activeCanvas?.edges ?? []).filter(e => e.source === selectedNode.id);
+
+  const handleDeleteSelectedNode = () => {
+    const portalCount = referencingPortals.length;
+    deleteNode(selectedNode.id);
+    if (portalCount > 0) {
+      onNotify(`已删除源节点，注意有 ${portalCount} 个跨画布代理已失效（见底部体检）`);
+    }
+  };
 
   return (
     <aside
@@ -290,8 +210,9 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
           </button>
           <button
             type="button"
-            onClick={() => deleteNode(selectedNode.id)}
+            onClick={handleDeleteSelectedNode}
             className="text-xs text-red-500 dark:text-red-400 hover:text-red-300 flex items-center gap-1"
+            title="删除节点"
           >
             <Trash2 className="w-3.5 h-3.5" />
           </button>
@@ -403,112 +324,13 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
         </div>
       </div>
 
-      {/* Edit Blocks */}
-      <div className="space-y-3">
-        {data.blocks.map(block => (
-          <div key={block.id} className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0d1117] p-2.5 space-y-2">
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-[11px] font-semibold text-slate-400 flex items-center gap-1">
-                {block.kind === 'markdown' && <FileText className="w-3 h-3" />}
-                {block.kind === 'table' && <Table2 className="w-3 h-3 text-cyan-400" />}
-                {block.kind === 'image' && <ImageIcon className="w-3 h-3 text-pink-400" />}
-                {block.kind === 'markdown' ? 'Markdown 块' : block.kind === 'table' ? '表格块' : '图片块'}
-              </span>
-              <button
-                type="button"
-                onClick={() => deleteBlock(selectedNode.id, block.id)}
-                className="text-slate-400 hover:text-red-400"
-              >
-                <Trash2 className="w-3.5 h-3.5" />
-              </button>
-            </div>
-
-            {block.kind === 'markdown' && (
-              <>
-                <input
-                  type="text"
-                  value={block.title ?? ''}
-                  onChange={e => updateBlock(selectedNode.id, block.id, { title: e.target.value })}
-                  placeholder="小节标题（选填）"
-                  className="w-full px-2 py-1 rounded text-xs bg-white dark:bg-[#161b22] border border-slate-300 dark:border-slate-700"
-                />
-                <textarea
-                  rows={5}
-                  value={block.content}
-                  onChange={e => updateBlock(selectedNode.id, block.id, { content: e.target.value })}
-                  placeholder="支持标准 Markdown 语法..."
-                  className="w-full px-2 py-1.5 rounded text-xs font-mono bg-white dark:bg-[#161b22] border border-slate-300 dark:border-slate-700 focus:outline-none focus:border-indigo-500"
-                />
-              </>
-            )}
-
-            {block.kind === 'table' && (
-              <div className="space-y-2">
-                <input
-                  type="text"
-                  value={block.title}
-                  onChange={e => updateBlock(selectedNode.id, block.id, { title: e.target.value })}
-                  className="w-full px-2 py-1 rounded text-xs bg-white dark:bg-[#161b22] border border-slate-300 dark:border-slate-700"
-                />
-                <button
-                  type="button"
-                  onClick={() => onOpenTableModal(selectedNode.id, block.id)}
-                  className="w-full py-1.5 rounded-lg bg-indigo-600/20 hover:bg-indigo-600/30 border border-indigo-500/40 text-indigo-500 dark:text-indigo-300 text-xs font-medium flex items-center justify-center gap-1.5"
-                >
-                  <Maximize2 className="w-3.5 h-3.5" />
-                  打开宽屏表格编辑器（{block.rows.length} 行）
-                </button>
-              </div>
-            )}
-
-            {block.kind === 'image' && (
-              <div className="space-y-1.5">
-                <div className="flex items-center justify-between text-[10px]">
-                  <button
-                    type="button"
-                    onClick={() => updateBlock(selectedNode.id, block.id, { collapsed: !block.collapsed })}
-                    className="text-indigo-500 dark:text-indigo-400 hover:underline"
-                  >
-                    {block.collapsed ? '展开画布预览' : '折叠画布预览'}
-                  </button>
-                  <div className="flex items-center gap-1">
-                    {IMAGE_SIZES.map(sz => (
-                      <button
-                        key={sz.key}
-                        type="button"
-                        onClick={() => updateBlock(selectedNode.id, block.id, { previewSize: sz.key })}
-                        className={`px-1.5 py-0.5 rounded ${
-                          (block.previewSize ?? 'md') === sz.key
-                            ? 'bg-indigo-600 text-white'
-                            : 'bg-slate-200 dark:bg-slate-800 text-slate-500'
-                        }`}
-                      >
-                        {sz.label}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-                {block.src && (
-                  <img src={block.src} alt={block.filename} className="w-full max-h-32 object-contain rounded bg-black/20" />
-                )}
-                {block.assetPath && (
-                  <div className="text-[10px] font-mono text-slate-400 truncate" title={block.assetPath}>
-                    归档：{block.assetPath}
-                  </div>
-                )}
-                <label className="block text-[10px] text-slate-400">图片描述框（留空则占位原名，不随 MD 导出）</label>
-                <input
-                  type="text"
-                  value={block.description}
-                  onChange={e => updateBlock(selectedNode.id, block.id, { description: e.target.value })}
-                  placeholder={block.filename}
-                  className="w-full px-2 py-1 rounded text-xs bg-white dark:bg-[#161b22] border border-slate-300 dark:border-slate-700"
-                />
-              </div>
-            )}
-          </div>
-        ))}
-      </div>
+      <InspectorBlockList
+        nodeId={selectedNode.id}
+        blocks={data.blocks}
+        onUpdateBlock={updateBlock}
+        onDeleteBlock={deleteBlock}
+        onOpenTableModal={onOpenTableModal}
+      />
 
       {/* Connected Nodes Quick Jump */}
       {(incomingEdges.length > 0 || outgoingEdges.length > 0) && (
@@ -551,6 +373,29 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
         </div>
       )}
 
+      {/* Bidirectional Portal Back-links */}
+      {referencingPortals.length > 0 && (
+        <div className="pt-2 border-t border-slate-200 dark:border-slate-800 space-y-1.5">
+          <div className="text-[11px] font-semibold text-indigo-500 dark:text-indigo-400 flex items-center gap-1">
+            <ExternalLink className="w-3 h-3" />
+            <span>被以下画布代理引用（{referencingPortals.length}）</span>
+          </div>
+          {referencingPortals.map(ref => (
+            <button
+              key={ref.nodeId}
+              type="button"
+              onClick={() => onJumpToCanvasNode(ref.canvasId, ref.nodeId)}
+              className="w-full px-2 py-1 rounded bg-indigo-500/10 hover:bg-indigo-500/20 border border-indigo-500/30 text-[11px] flex items-center justify-between gap-2 text-left"
+            >
+              <span className="truncate text-indigo-600 dark:text-indigo-300 font-mono">
+                {ref.shortId} · {ref.canvasName}
+              </span>
+              <Crosshair className="w-3 h-3 shrink-0 text-indigo-400" />
+            </button>
+          ))}
+        </div>
+      )}
+
       {/* Cross-canvas portal creation */}
       {otherCanvases.length > 0 && (
         <div className="pt-2 border-t border-slate-200 dark:border-slate-800 space-y-1.5">
@@ -571,9 +416,10 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
             <button
               type="button"
               onClick={() => {
-                const dstId = portalTargetCanvas && otherCanvases.some(c => c.id === portalTargetCanvas)
-                  ? portalTargetCanvas
-                  : otherCanvases[0].id;
+                const dstId =
+                  portalTargetCanvas && otherCanvases.some(c => c.id === portalTargetCanvas)
+                    ? portalTargetCanvas
+                    : otherCanvases[0].id;
                 const created = createPortalNode(project.activeCanvasId, selectedNode.id, dstId);
                 if (created) onNotify('已在目标画布创建跨画布代理节点（双击可返回源节点）');
               }}

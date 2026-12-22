@@ -1,11 +1,12 @@
 {
   "name": "game-canvas",
-  "version": "1.9.0",
+  "version": "2.0.0",
   "private": true,
   "type": "module",
   "description": "节点地图-KOKA：面向独立游戏策划与编码协作的可视化节点设定桌面画布",
   "scripts": {
     "dev": "vite",
+    "prebuild": "node scripts/clean-dist.mjs",
     "build": "tsc && vite build",
     "test": "vitest run",
     "preview": "vite preview",

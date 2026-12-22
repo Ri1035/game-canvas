@@ -9,6 +9,7 @@ export default defineConfig({
     strictPort: true
   },
   build: {
+    emptyOutDir: true,
     rollupOptions: {
       output: {
         manualChunks(id) {

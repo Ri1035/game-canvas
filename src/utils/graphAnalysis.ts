@@ -1,4 +1,4 @@
-import type { GameEdge, NodeCategory } from '../types/schema';
+import type { GameEdge, NodeCategory, ProjectData } from '../types/schema';
 
 export type PerspectiveFilter = 'all' | 'flow' | 'ui' | 'data';
 
@@ -64,4 +64,39 @@ export function computeTraceSets(edges: GameEdge[], rootId: string): TraceResult
   }
 
   return { rootId, upstreamNodes, downstreamNodes, highlightedEdges };
+}
+
+export interface PortalBackLink {
+  canvasId: string;
+  canvasName: string;
+  nodeId: string;
+  shortId: string;
+}
+
+/**
+ * Finds all cross-canvas proxy portal nodes pointing to a given source node.
+ */
+export function findReferencingPortals(
+  project: ProjectData,
+  sourceCanvasId: string,
+  sourceNodeId: string
+): PortalBackLink[] {
+  const results: PortalBackLink[] = [];
+  for (const canvas of project.canvases) {
+    for (const node of canvas.nodes) {
+      if (
+        node.data.portalTarget &&
+        node.data.portalTarget.canvasId === sourceCanvasId &&
+        node.data.portalTarget.nodeId === sourceNodeId
+      ) {
+        results.push({
+          canvasId: canvas.id,
+          canvasName: canvas.name,
+          nodeId: node.id,
+          shortId: node.data.shortId
+        });
+      }
+    }
+  }
+  return results;
 }
