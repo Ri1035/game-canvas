@@ -1,6 +1,6 @@
 [package]
 name = "game-canvas"
-version = "2.3.0"
+version = "2.4.0"
 description = "节点地图-KOKA: visual node-based game design desktop workspace"
 authors = ["Ri1035"]
 edition = "2021"

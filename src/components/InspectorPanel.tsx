@@ -25,6 +25,7 @@ import { EdgeInspector, InspectorBlockList, PortalNodeInspector } from './Inspec
 
 interface InspectorPanelProps {
   onOpenTableModal: (nodeId: string, blockId: string) => void;
+  onOpenMarkdownModal: (nodeId: string, blockId: string) => void;
   onFocusNode: (nodeId: string) => void;
   onJumpToCanvasNode: (canvasId: string, nodeId: string) => void;
   onTogglePin: (canvasId: string, nodeId: string) => void;
@@ -35,6 +36,7 @@ interface InspectorPanelProps {
 
 export const InspectorPanel: React.FC<InspectorPanelProps> = ({
   onOpenTableModal,
+  onOpenMarkdownModal,
   onFocusNode,
   onJumpToCanvasNode,
   onTogglePin,
@@ -50,6 +52,8 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
     updateNodeMeta,
     addBlock,
     updateBlock,
+    moveBlock,
+    duplicateBlock,
     deleteBlock,
     addPort,
     deletePort,
@@ -325,8 +329,11 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
         nodeId={selectedNode.id}
         blocks={data.blocks}
         onUpdateBlock={updateBlock}
+        onMoveBlock={moveBlock}
+        onDuplicateBlock={duplicateBlock}
         onDeleteBlock={deleteBlock}
         onOpenTableModal={onOpenTableModal}
+        onOpenMarkdownModal={onOpenMarkdownModal}
       />
 
       {/* Connected Nodes Quick Jump */}

@@ -123,7 +123,13 @@
 - 清空 `DEFAULT_AI_SETTINGS.model` 与 Ollama 预设硬编码的 `qwen2.5:7b`，明确标注内置模型为可选项，消除“软件预装了 `qwen2.5:7b`”的误解。
 - 测试基线：Vitest **6 文件 / 24 项全通**，Rust **9/9 全通**。
 
-### 后续演进建议（v2.4+）
+### v2.4（已完成）：表格与 Markdown 编辑 UX 全面升级（零新增重依赖）
+- 新增 `MarkdownPreview.tsx`、`MarkdownModal.tsx`（分屏预览、工具栏、列表续写/缩进、双击卡片直开）、公共 `refOptions.ts` + `RefPickerPopover.tsx`（任意光标处 `@` 补全）。
+- 重构 `TableModal.tsx`：电子表格键盘导航、光标位 TSV 粘贴切换、局部撤销/重做、sticky 表头、排序箭头、行插/复制与列移位、多行单元格编辑、主键重复与数值列统计提示、CSV / MD 表格导出。
+- 强化 `InspectorSubViews.tsx` / `useProjectStore.ts`：块上移/下移/复制、保存与结构修改单步 `Ctrl+Z` 撤销、红线锁编辑提示。
+- 测试基线：Vitest **7 文件 / 29 项全通**，Rust **9/9 全通**。
+
+### 后续演进建议（v2.5+）
 - `@SHORT-ID:rowKey` 行级引用校验与表格主键重复体检。
 - 按增量变更单定向导出 `TASK_PROMPT.md` + 字符/Token 预估。
 - 真实模型端点联调（Ollama / LM Studio / OpenAI 兼容 / DeepSeek）验证 SSE 流式输出与 `cancel_ai_stream`。

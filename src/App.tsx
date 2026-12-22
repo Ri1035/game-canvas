@@ -21,6 +21,7 @@ import { ContextMenu, type ContextMenuTarget } from './components/ContextMenu';
 import { TopToolbar } from './components/TopToolbar';
 import { GlobalTableView } from './components/GlobalTableView';
 import { TableModal } from './components/TableModal';
+import { MarkdownModal } from './components/MarkdownModal';
 import {
   ExportPreviewModal,
   ImportMarkdownModal,
@@ -57,7 +58,7 @@ import {
   type AiSettings
 } from './services/aiClient';
 import { NODE_TEMPLATES } from './templates/starterTemplates';
-import { NODE_TYPE_META, type GameEdge, type SnapshotMeta, type TableBlock } from './types/schema';
+import { NODE_TYPE_META, type GameEdge, type MarkdownBlock, type SnapshotMeta, type TableBlock } from './types/schema';
 
 const nodeTypes: NodeTypes = {
   gameNode: CanvasNode
@@ -114,6 +115,7 @@ const CanvasWorkspace: React.FC = () => {
   const prevCanvasIdRef = useRef<string>(project.activeCanvasId);
 
   const [tableModalState, setTableModalState] = useState<{ canvasId: string; nodeId: string; blockId: string } | null>(null);
+  const [markdownModalState, setMarkdownModalState] = useState<{ canvasId: string; nodeId: string; blockId: string } | null>(null);
   const [viewMode, setViewMode] = useState<'canvas' | 'table'>('canvas');
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
@@ -772,8 +774,18 @@ const CanvasWorkspace: React.FC = () => {
     return { canvasId: canvas.id, node, block: block as TableBlock };
   }, [project.canvases, tableModalState]);
 
-  const handleSaveTableBlock = useCallback(
-    (canvasId: string, nodeId: string, blockId: string, patch: Partial<TableBlock>) => {
+  const activeMarkdownInfo = useMemo(() => {
+    if (!markdownModalState) return null;
+    const canvas = project.canvases.find(c => c.id === markdownModalState.canvasId);
+    const node = canvas?.nodes.find(n => n.id === markdownModalState.nodeId);
+    const block = node?.data.blocks.find(b => b.id === markdownModalState.blockId);
+    if (!canvas || !node || !block || block.kind !== 'markdown') return null;
+    return { canvasId: canvas.id, node, block: block as MarkdownBlock };
+  }, [project.canvases, markdownModalState]);
+
+  const handleSaveBlockWithUndo = useCallback(
+    (canvasId: string, nodeId: string, blockId: string, patch: Partial<TableBlock> | Partial<MarkdownBlock>) => {
+      useProjectStore.getState().pushHistory();
       if (canvasId === useProjectStore.getState().project.activeCanvasId) {
         updateBlock(nodeId, blockId, patch);
         return;
@@ -794,7 +806,7 @@ const CanvasWorkspace: React.FC = () => {
                           data: {
                             ...n.data,
                             blocks: n.data.blocks.map(b =>
-                              b.id === blockId ? ({ ...b, ...patch } as TableBlock) : b
+                              b.id === blockId ? ({ ...b, ...patch } as TableBlock | MarkdownBlock) : b
                             ),
                             updatedAt: new Date().toISOString()
                           }
@@ -822,9 +834,17 @@ const CanvasWorkspace: React.FC = () => {
     [project.activeCanvasId]
   );
 
+  const handleOpenMarkdownModal = useCallback(
+    (nodeId: string, blockId: string) => {
+      setMarkdownModalState({ canvasId: project.activeCanvasId, nodeId, blockId });
+    },
+    [project.activeCanvasId]
+  );
+
   const canvasNodeContextValue = useMemo(
     () => ({
       openTableModal: handleOpenTableModal,
+      openMarkdownModal: handleOpenMarkdownModal,
       focusNode,
       jumpToCanvasNode,
       jumpToShortId,
@@ -837,6 +857,7 @@ const CanvasWorkspace: React.FC = () => {
     }),
     [
       focusNode,
+      handleOpenMarkdownModal,
       handleOpenTableModal,
       handleRequestDeleteNode,
       jumpToCanvasNode,
@@ -1093,6 +1114,9 @@ const CanvasWorkspace: React.FC = () => {
                       onOpenTableModal={(nodeId, blockId) =>
                         setTableModalState({ canvasId: project.activeCanvasId, nodeId, blockId })
                       }
+                      onOpenMarkdownModal={(nodeId, blockId) =>
+                        setMarkdownModalState({ canvasId: project.activeCanvasId, nodeId, blockId })
+                      }
                       onFocusNode={focusNode}
                       onJumpToCanvasNode={jumpToCanvasNode}
                       onTogglePin={handleTogglePin}
@@ -1235,11 +1259,29 @@ const CanvasWorkspace: React.FC = () => {
           <TableModal
             block={activeTableInfo.block}
             nodeTitle={activeTableInfo.node.data.title}
+            locked={Boolean(activeTableInfo.node.data.locked)}
             project={project}
             onSave={patch =>
-              handleSaveTableBlock(activeTableInfo.canvasId, activeTableInfo.node.id, activeTableInfo.block.id, patch)
+              handleSaveBlockWithUndo(activeTableInfo.canvasId, activeTableInfo.node.id, activeTableInfo.block.id, patch)
             }
             onClose={() => setTableModalState(null)}
+          />
+        )}
+
+        {activeMarkdownInfo && (
+          <MarkdownModal
+            block={activeMarkdownInfo.block}
+            nodeTitle={activeMarkdownInfo.node.data.title}
+            locked={Boolean(activeMarkdownInfo.node.data.locked)}
+            project={project}
+            onSave={patch =>
+              handleSaveBlockWithUndo(activeMarkdownInfo.canvasId, activeMarkdownInfo.node.id, activeMarkdownInfo.block.id, patch)
+            }
+            onJumpToShortId={shortId => {
+              setMarkdownModalState(null);
+              jumpToShortId(shortId);
+            }}
+            onClose={() => setMarkdownModalState(null)}
           />
         )}
 

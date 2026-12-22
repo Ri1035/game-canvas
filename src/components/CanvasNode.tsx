@@ -15,12 +15,14 @@ import {
 import { DEV_STATUS_META, NODE_TYPE_META, type GameEdge, type GameNode, type ImagePreviewSize } from '../types/schema';
 import { useProjectStore } from '../store/useProjectStore';
 import { matchesPerspective } from '../utils/graphAnalysis';
+import { MarkdownPreview } from './MarkdownPreview';
 
 const EMPTY_SET = new Set<string>();
 const EMPTY_EDGES: GameEdge[] = [];
 
 export interface CanvasNodeContextValue {
   openTableModal: (nodeId: string, blockId: string) => void;
+  openMarkdownModal: (nodeId: string, blockId: string) => void;
   focusNode: (nodeId: string) => void;
   jumpToCanvasNode: (canvasId: string, nodeId: string) => void;
   jumpToShortId: (shortId: string) => void;
@@ -34,6 +36,7 @@ export interface CanvasNodeContextValue {
 
 export const CanvasNodeContext = React.createContext<CanvasNodeContextValue>({
   openTableModal: () => {},
+  openMarkdownModal: () => {},
   focusNode: () => {},
   jumpToCanvasNode: () => {},
   jumpToShortId: () => {},
@@ -70,6 +73,7 @@ export const CanvasNode: React.FC<NodeProps<GameNode>> = ({ id, data, selected }
   });
   const {
     openTableModal,
+    openMarkdownModal,
     focusNode,
     jumpToCanvasNode,
     jumpToShortId,
@@ -108,54 +112,6 @@ export const CanvasNode: React.FC<NodeProps<GameNode>> = ({ id, data, selected }
   useEffect(() => {
     updateNodeInternals(id);
   }, [id, isZoomedOut, data.ports.length, updateNodeInternals]);
-
-  const renderMarkdownInline = (text: string): React.ReactNode => {
-    const pattern = /(\*\*[^*\n]+\*\*|`[^`\n]+`|(?<![\w.])@[A-Za-z0-9_-]+(?::[A-Za-z0-9_-]+)?)/g;
-    if (!pattern.test(text)) return text;
-    pattern.lastIndex = 0;
-    const parts: React.ReactNode[] = [];
-    let last = 0;
-    let m: RegExpExecArray | null;
-    while ((m = pattern.exec(text)) !== null) {
-      if (m.index > last) parts.push(text.slice(last, m.index));
-      const tok = m[0];
-      if (tok.startsWith('**') && tok.endsWith('**')) {
-        parts.push(
-          <strong key={`b_${m.index}`} className="font-semibold text-slate-900 dark:text-slate-100">
-            {tok.slice(2, -2)}
-          </strong>
-        );
-      } else if (tok.startsWith('`') && tok.endsWith('`')) {
-        parts.push(
-          <code
-            key={`c_${m.index}`}
-            className="px-1 py-0 rounded bg-slate-200/80 dark:bg-slate-800 text-indigo-600 dark:text-indigo-300 font-mono text-[10px]"
-          >
-            {tok.slice(1, -1)}
-          </code>
-        );
-      } else if (tok.startsWith('@')) {
-        const refId = tok.slice(1);
-        parts.push(
-          <button
-            key={`r_${m.index}`}
-            type="button"
-            onClick={e => {
-              e.stopPropagation();
-              jumpToShortId(refId);
-            }}
-            className="text-cyan-600 dark:text-cyan-400 hover:underline font-mono"
-            title={`点击跳转到 ${refId}`}
-          >
-            {tok}
-          </button>
-        );
-      }
-      last = m.index + tok.length;
-    }
-    if (last < text.length) parts.push(text.slice(last));
-    return parts;
-  };
 
   const renderCellContent = (val: string) => {
     const tokenRegex = /(^|[\s,;/()（）])(@[A-Za-z0-9_-]+(?::[A-Za-z0-9_-]+)?)/g;
@@ -345,18 +301,54 @@ export const CanvasNode: React.FC<NodeProps<GameNode>> = ({ id, data, selected }
 
           {effective.blocks.map(block => {
             if (block.kind === 'markdown') {
+              const totalLines = block.content ? block.content.split('\n').length : 0;
               return (
                 <div
                   key={block.id}
-                  className="rounded-lg bg-slate-50 dark:bg-[#0d1117] border border-slate-200 dark:border-slate-800 p-2"
+                  onDoubleClick={e => {
+                    e.stopPropagation();
+                    if (portalTarget) {
+                      jumpToCanvasNode(portalTarget.canvasId, portalTarget.nodeId);
+                    } else {
+                      openMarkdownModal(id, block.id);
+                    }
+                  }}
+                  title={portalTarget ? '代理节点：双击跳转到源节点编辑' : '双击打开宽屏 Markdown 分屏编辑'}
+                  className="rounded-lg bg-slate-50 dark:bg-[#0d1117] border border-slate-200 dark:border-slate-800 p-2 cursor-pointer hover:border-indigo-500/70 transition-colors"
                 >
-                  <div className="flex items-center gap-1.5 text-[11px] text-slate-400 mb-1 font-medium">
-                    <FileText className="w-3 h-3" />
-                    <span>{block.title || 'Markdown 文本'}</span>
+                  <div className="flex items-center justify-between gap-1.5 text-[11px] text-slate-400 mb-1 font-medium">
+                    <span className="flex items-center gap-1.5 min-w-0 truncate">
+                      <FileText className="w-3 h-3 shrink-0" />
+                      <span className="truncate">{block.title || 'Markdown 文本'}</span>
+                    </span>
+                    <button
+                      type="button"
+                      onClick={e => {
+                        e.stopPropagation();
+                        if (portalTarget) {
+                          jumpToCanvasNode(portalTarget.canvasId, portalTarget.nodeId);
+                        } else {
+                          openMarkdownModal(id, block.id);
+                        }
+                      }}
+                      className="text-[10px] text-indigo-400 hover:text-indigo-300 flex items-center gap-0.5 shrink-0"
+                    >
+                      <Maximize2 className="w-2.5 h-2.5" />
+                      {portalTarget ? '跳源节点' : '编辑'}
+                    </button>
                   </div>
-                  <div className="text-xs whitespace-pre-wrap text-slate-700 dark:text-slate-300 line-clamp-5 leading-relaxed">
-                    {block.content ? renderMarkdownInline(block.content) : '（点击右侧面板编辑内容）'}
+                  <div className="line-clamp-6 overflow-hidden">
+                    {block.content ? (
+                      <MarkdownPreview content={block.content} compact onJumpToShortId={jumpToShortId} />
+                    ) : (
+                      <span className="text-xs text-slate-400">（双击宽屏编辑内容）</span>
+                    )}
                   </div>
+                  {totalLines > 6 && (
+                    <div className="text-[10px] text-center pt-1 mt-1 border-t border-slate-200/70 dark:border-slate-800/70 text-slate-400">
+                      共 {totalLines} 行 · 双击查看全部
+                    </div>
+                  )}
                 </div>
               );
             }

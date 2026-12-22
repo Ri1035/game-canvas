@@ -128,6 +128,8 @@ interface ProjectStore {
   // Content blocks inside node
   addBlock: (nodeId: string, kind: 'markdown' | 'table' | 'image', initial?: Partial<ContentBlock>) => void;
   updateBlock: (nodeId: string, blockId: string, patch: Partial<ContentBlock>) => void;
+  moveBlock: (nodeId: string, blockId: string, dir: 'up' | 'down') => void;
+  duplicateBlock: (nodeId: string, blockId: string) => void;
   deleteBlock: (nodeId: string, blockId: string) => void;
 
   // Custom ports
@@ -767,6 +769,62 @@ export const useProjectStore = create<ProjectStore>((set, get) => ({
       },
       dirty: true
     })),
+
+  moveBlock: (nodeId, blockId, dir) => {
+    get().pushHistory();
+    set(s => ({
+      project: {
+        ...s.project,
+        canvases: s.project.canvases.map(c =>
+          c.id !== s.project.activeCanvasId
+            ? c
+            : {
+                ...c,
+                nodes: c.nodes.map(n => {
+                  if (n.id !== nodeId) return n;
+                  const idx = n.data.blocks.findIndex(b => b.id === blockId);
+                  const nextIdx = dir === 'up' ? idx - 1 : idx + 1;
+                  if (idx < 0 || nextIdx < 0 || nextIdx >= n.data.blocks.length) return n;
+                  const nextBlocks = [...n.data.blocks];
+                  [nextBlocks[idx], nextBlocks[nextIdx]] = [nextBlocks[nextIdx], nextBlocks[idx]];
+                  return { ...n, data: { ...n.data, blocks: nextBlocks, updatedAt: new Date().toISOString() } };
+                })
+              }
+        ),
+        updatedAt: new Date().toISOString()
+      },
+      dirty: true
+    }));
+  },
+
+  duplicateBlock: (nodeId, blockId) => {
+    get().pushHistory();
+    set(s => ({
+      project: {
+        ...s.project,
+        canvases: s.project.canvases.map(c =>
+          c.id !== s.project.activeCanvasId
+            ? c
+            : {
+                ...c,
+                nodes: c.nodes.map(n => {
+                  if (n.id !== nodeId) return n;
+                  const idx = n.data.blocks.findIndex(b => b.id === blockId);
+                  if (idx < 0) return n;
+                  const copy = clone(n.data.blocks[idx]);
+                  copy.id = `blk_${uid()}`;
+                  if ('title' in copy && copy.title) copy.title = `${copy.title} (副本)`;
+                  const nextBlocks = [...n.data.blocks];
+                  nextBlocks.splice(idx + 1, 0, copy);
+                  return { ...n, data: { ...n.data, blocks: nextBlocks, updatedAt: new Date().toISOString() } };
+                })
+              }
+        ),
+        updatedAt: new Date().toISOString()
+      },
+      dirty: true
+    }));
+  },
 
   deleteBlock: (nodeId, blockId) => {
     get().pushHistory();

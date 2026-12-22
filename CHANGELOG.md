@@ -2,6 +2,32 @@
 
 版本号严格采用两段格式（逢 10 进 1）：`v1.0` → `v1.1` → … → `v1.9` → `v2.0`。
 
+## v2.4 (2026-12-22)
+
+### 新增
+- **宽屏 Markdown 分屏编辑器与安全零依赖渲染**：
+  - 新增 [src/components/MarkdownPreview.tsx](src/components/MarkdownPreview.tsx)（纯 React 元素渲染，无 `dangerouslySetInnerHTML`），支持标题、无序/有序列表、复选框、引用块、代码块、分割线、`**粗体**`、`*斜体*`、`~~删除线~~`、`` `code` ``、安全 `http(s)` 链接与可点击 `@SHORT-ID` 跨画布跳转。
+  - 新增 [src/components/MarkdownModal.tsx](src/components/MarkdownModal.tsx)：支持 **编辑 / 分屏 / 预览** 三模式切换、极简快捷工具栏、`Tab`/`Shift+Tab` 缩进、`Enter` 自动续写列表与复选框（空项退出）、`Ctrl+B`/`Ctrl+I`/`Ctrl+S`、未保存退出确认、红线节点提示条及字数/行数统计；画布卡片双击 Markdown 块或侧栏点击「宽屏分屏编辑 Markdown」均可直开。
+- **公共 `@引用` 光标补全与 CSV 导出**：
+  - 新增 [src/utils/refOptions.ts](src/utils/refOptions.ts) 与 [src/components/RefPickerPopover.tsx](src/components/RefPickerPopover.tsx)，支持在文本任意位置输入 `@`（自动忽略邮箱格式）触发候选，键盘 `↑`/`↓` 选择、`Enter` 就地替换光标处 `@query`。
+- **块级管理增强**：
+  - [src/store/useProjectStore.ts](src/store/useProjectStore.ts) 新增 `moveBlock` / `duplicateBlock`（均为单步 `pushHistory()` 可撤销）；`TableModal` / `MarkdownModal` 保存统一走单步 `pushHistory()`。
+  - [src/components/InspectorSubViews.tsx](src/components/InspectorSubViews.tsx) 为所有内容块补充上移/下移/复制按钮；侧栏 Markdown 输入框随行数自适应增高；表格块补充 `N 行 × M 列` 与前 3 列名摘要。
+  - [src/components/CanvasNode.tsx](src/components/CanvasNode.tsx) 全面复用 `MarkdownPreview`，显示总行数与双击编辑入口。
+
+### 增强
+- **电子表格级 `TableModal` 重构**（[src/components/TableModal.tsx](src/components/TableModal.tsx)）：
+  - 支持 `Enter` 下移（末行自动增行）、`Shift+Enter` 上移、`Tab`/`Shift+Tab` 左右移、`↑`/`↓` 换行、`Alt+Enter` 多行长文本编辑弹窗、`Ctrl+S` 保存及未保存关闭确认。
+  - Excel / WPS / 飞书 TSV 粘贴升级为支持**「从当前格覆盖」/「追加到末尾」**双模式切换（默认从当前选中格起覆盖并自动扩行扩列）。
+  - 新增弹窗内局部撤销/重做栈（`Ctrl+Z` / `Ctrl+Y`，最多 40 步）、`sticky` 表头与序号列、排序升降序箭头、筛选行数计数与清空筛选。
+  - 新增行操作（上方插行 / 复制行 / 删除行）、列左移/右移、`number` 列异常值标红与底部统计行（计/和/最小–最大）、第 1 列主键重复/空值提示、红线锁提示条、**导出 CSV**（含 UTF-8 BOM）与 **复制 MD 表格**（复用 `renderMarkdownTable`）。
+
+### 测试
+- 新增 [src/__tests__/refAndMarkdown.test.ts](src/__tests__/refAndMarkdown.test.ts)（5 项），Vitest 提升至 **7 文件 / 29 项全通**；`cargo test` **9/9 全通**。
+
+### 变更
+- 升级应用与项目数据版本至 `v2.4`（`Cargo.toml` / `package.json` 机器清单记为 `2.4.0`）。
+
 ## v2.3 (2026-12-22)
 
 ### 新增

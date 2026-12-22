@@ -1,7 +1,10 @@
 import React from 'react';
 import {
+  ArrowDown,
   ArrowLeft,
   ArrowRight,
+  ArrowUp,
+  CopyPlus,
   Crosshair,
   ExternalLink,
   FileText,
@@ -174,37 +177,72 @@ interface InspectorBlockListProps {
   nodeId: string;
   blocks: ContentBlock[];
   onUpdateBlock: (nodeId: string, blockId: string, patch: Partial<ContentBlock>) => void;
+  onMoveBlock: (nodeId: string, blockId: string, dir: 'up' | 'down') => void;
+  onDuplicateBlock: (nodeId: string, blockId: string) => void;
   onDeleteBlock: (nodeId: string, blockId: string) => void;
   onOpenTableModal: (nodeId: string, blockId: string) => void;
+  onOpenMarkdownModal: (nodeId: string, blockId: string) => void;
 }
 
 export const InspectorBlockList: React.FC<InspectorBlockListProps> = ({
   nodeId,
   blocks,
   onUpdateBlock,
+  onMoveBlock,
+  onDuplicateBlock,
   onDeleteBlock,
-  onOpenTableModal
+  onOpenTableModal,
+  onOpenMarkdownModal
 }) => (
   <div className="space-y-3">
-    {blocks.map(block => (
+    {blocks.map((block, idx) => (
       <div
         key={block.id}
         className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0d1117] p-2.5 space-y-2"
       >
-        <div className="flex items-center justify-between gap-2">
+        <div className="flex items-center justify-between gap-1.5">
           <span className="text-[11px] font-semibold text-slate-400 flex items-center gap-1">
             {block.kind === 'markdown' && <FileText className="w-3 h-3" />}
             {block.kind === 'table' && <Table2 className="w-3 h-3 text-cyan-400" />}
             {block.kind === 'image' && <ImageIcon className="w-3 h-3 text-pink-400" />}
             {block.kind === 'markdown' ? 'Markdown 块' : block.kind === 'table' ? '表格块' : '图片块'}
           </span>
-          <button
-            type="button"
-            onClick={() => onDeleteBlock(nodeId, block.id)}
-            className="text-slate-400 hover:text-red-400"
-          >
-            <Trash2 className="w-3.5 h-3.5" />
-          </button>
+          <div className="flex items-center gap-0.5">
+            <button
+              type="button"
+              disabled={idx === 0}
+              onClick={() => onMoveBlock(nodeId, block.id, 'up')}
+              className="p-0.5 text-slate-400 hover:text-indigo-400 disabled:opacity-25"
+              title="上移块"
+            >
+              <ArrowUp className="w-3 h-3" />
+            </button>
+            <button
+              type="button"
+              disabled={idx === blocks.length - 1}
+              onClick={() => onMoveBlock(nodeId, block.id, 'down')}
+              className="p-0.5 text-slate-400 hover:text-indigo-400 disabled:opacity-25"
+              title="下移块"
+            >
+              <ArrowDown className="w-3 h-3" />
+            </button>
+            <button
+              type="button"
+              onClick={() => onDuplicateBlock(nodeId, block.id)}
+              className="p-0.5 text-slate-400 hover:text-cyan-400"
+              title="复制块"
+            >
+              <CopyPlus className="w-3 h-3" />
+            </button>
+            <button
+              type="button"
+              onClick={() => onDeleteBlock(nodeId, block.id)}
+              className="p-0.5 text-slate-400 hover:text-red-400"
+              title="删除块（可 Ctrl+Z 撤销）"
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+            </button>
+          </div>
         </div>
 
         {block.kind === 'markdown' && (
@@ -217,12 +255,20 @@ export const InspectorBlockList: React.FC<InspectorBlockListProps> = ({
               className="w-full px-2 py-1 rounded text-xs bg-white dark:bg-[#161b22] border border-slate-300 dark:border-slate-700"
             />
             <textarea
-              rows={5}
+              rows={Math.min(12, Math.max(5, block.content.split('\n').length + 1))}
               value={block.content}
               onChange={e => onUpdateBlock(nodeId, block.id, { content: e.target.value })}
               placeholder="支持标准 Markdown 语法..."
-              className="w-full px-2 py-1.5 rounded text-xs font-mono bg-white dark:bg-[#161b22] border border-slate-300 dark:border-slate-700 focus:outline-none focus:border-indigo-500"
+              className="w-full px-2 py-1.5 rounded text-xs font-mono bg-white dark:bg-[#161b22] border border-slate-300 dark:border-slate-700 focus:outline-none focus:border-indigo-500 resize-y"
             />
+            <button
+              type="button"
+              onClick={() => onOpenMarkdownModal(nodeId, block.id)}
+              className="w-full py-1.5 rounded-lg bg-indigo-600/15 hover:bg-indigo-600/25 border border-indigo-500/35 text-indigo-500 dark:text-indigo-300 text-xs font-medium flex items-center justify-center gap-1.5"
+            >
+              <Maximize2 className="w-3.5 h-3.5" />
+              宽屏分屏编辑 Markdown
+            </button>
           </>
         )}
 
@@ -234,6 +280,10 @@ export const InspectorBlockList: React.FC<InspectorBlockListProps> = ({
               onChange={e => onUpdateBlock(nodeId, block.id, { title: e.target.value })}
               className="w-full px-2 py-1 rounded text-xs bg-white dark:bg-[#161b22] border border-slate-300 dark:border-slate-700"
             />
+            <div className="text-[10px] text-slate-400 truncate">
+              {block.rows.length} 行 × {block.columns.length} 列 · {block.columns.slice(0, 3).join(' / ')}
+              {block.columns.length > 3 ? '…' : ''}
+            </div>
             <button
               type="button"
               onClick={() => onOpenTableModal(nodeId, block.id)}
