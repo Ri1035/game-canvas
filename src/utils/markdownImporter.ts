@@ -181,22 +181,28 @@ export function parseMarkdownToNodes(markdown: string, sourceFile = 'import.md')
     }
 
     // Metadata bullet lines immediately under heading
+    let isPortalSection = false;
     while (cursor < lines.length) {
       const trimmed = lines[cursor].trim();
       if (!trimmed) {
         cursor += 1;
         continue;
       }
-      const metaMatch = trimmed.match(/^-\s+\*\*(ID|Type|Status|Canvas|Inputs|Outputs)\*\*:\s*(.*)$/i);
+      const metaMatch = trimmed.match(/^-\s+\*\*(ID|Type|Status|Canvas|Inputs|Outputs|PortalTo)\*\*:\s*(.*)$/i);
       if (!metaMatch) break;
       const key = metaMatch[1].toLowerCase();
       const val = metaMatch[2].trim().replace(/^`|`$/g, '');
-      if (key === 'id' && val) shortId = val;
+      if (key === 'portalto') {
+        isPortalSection = true;
+      } else if (key === 'id' && val) shortId = val;
       else if (key === 'type') category = resolveCategory(val);
       else if (key === 'status') status = resolveStatus(val);
       else if (key === 'canvas' && val) canvasName = val;
       cursor += 1;
     }
+
+    // Skip portal pointer sections to avoid overwriting or duplicating proxy nodes
+    if (isPortalSection) continue;
 
     // Remaining lines split by ### subsections
     const blocks: ContentBlock[] = [];

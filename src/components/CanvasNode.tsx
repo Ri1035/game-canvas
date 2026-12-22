@@ -18,13 +18,23 @@ export interface CanvasNodeContextValue {
   focusNode: (nodeId: string) => void;
   jumpToCanvasNode: (canvasId: string, nodeId: string) => void;
   jumpToShortId: (shortId: string) => void;
+  perspective: 'all' | 'flow' | 'ui' | 'data';
+  traceNodeId: string | null;
+  traceUpstream: Set<string>;
+  traceDownstream: Set<string>;
+  walkthroughNodeId: string | null;
 }
 
 export const CanvasNodeContext = React.createContext<CanvasNodeContextValue>({
   openTableModal: () => {},
   focusNode: () => {},
   jumpToCanvasNode: () => {},
-  jumpToShortId: () => {}
+  jumpToShortId: () => {},
+  perspective: 'all',
+  traceNodeId: null,
+  traceUpstream: new Set(),
+  traceDownstream: new Set(),
+  walkthroughNodeId: null
 });
 
 const IMAGE_SIZE_CLASSES: Record<ImagePreviewSize, string> = {
@@ -50,7 +60,17 @@ export const CanvasNode: React.FC<NodeProps<GameNode>> = ({ id, data, selected }
     const active = s.project.canvases.find(c => c.id === s.project.activeCanvasId);
     return active?.edges ?? [];
   });
-  const { openTableModal, focusNode, jumpToCanvasNode, jumpToShortId } = React.useContext(CanvasNodeContext);
+  const {
+    openTableModal,
+    focusNode,
+    jumpToCanvasNode,
+    jumpToShortId,
+    perspective,
+    traceNodeId,
+    traceUpstream,
+    traceDownstream,
+    walkthroughNodeId
+  } = React.useContext(CanvasNodeContext);
 
   const portalTarget = data.portalTarget;
   const portalSrcCanvas = portalTarget
@@ -64,6 +84,19 @@ export const CanvasNode: React.FC<NodeProps<GameNode>> = ({ id, data, selected }
   const typeMeta = NODE_TYPE_META[effective.category] ?? NODE_TYPE_META.note;
   const statusMeta = DEV_STATUS_META[effective.status] ?? DEV_STATUS_META.draft;
 
+  const matchesView =
+    perspective === 'all' ||
+    (perspective === 'flow' && ['flow', 'quest', 'level', 'lore'].includes(effective.category)) ||
+    (perspective === 'ui' && ['ui', 'vfx_audio'].includes(effective.category)) ||
+    (perspective === 'data' && ['data_table', 'mechanic', 'character'].includes(effective.category));
+
+  const isTraceRoot = traceNodeId === id;
+  const isUpstream = traceUpstream.has(id);
+  const isDownstream = traceDownstream.has(id);
+  const isWalkthroughCurrent = walkthroughNodeId === id;
+  const traceDimmed = traceNodeId !== null && !isTraceRoot && !isUpstream && !isDownstream;
+  const isDimmed = !matchesView || traceDimmed;
+
   const inPorts = data.ports.filter(p => p.side === 'in');
   const outPorts = data.ports.filter(p => p.side === 'out');
 
@@ -72,22 +105,36 @@ export const CanvasNode: React.FC<NodeProps<GameNode>> = ({ id, data, selected }
   }, [id, isZoomedOut, data.ports.length, updateNodeInternals]);
 
   const renderCellContent = (val: string) => {
-    const match = val.match(/@([A-Za-z0-9_-]+)/);
-    if (!match) return val;
-    const refId = match[1];
-    return (
-      <button
-        type="button"
-        onClick={e => {
-          e.stopPropagation();
-          jumpToShortId(refId);
-        }}
-        className="text-cyan-600 dark:text-cyan-400 hover:underline font-mono"
-        title={`点击跳转到 ${refId}`}
-      >
-        {val}
-      </button>
-    );
+    const tokenRegex = /(^|[\s,;/()（）])(@[A-Za-z0-9_-]+(?::[A-Za-z0-9_-]+)?)/g;
+    if (!tokenRegex.test(val)) return val;
+    tokenRegex.lastIndex = 0;
+    const parts: React.ReactNode[] = [];
+    let lastIndex = 0;
+    let match: RegExpExecArray | null;
+    while ((match = tokenRegex.exec(val)) !== null) {
+      const lead = match[1];
+      const refToken = match[2];
+      const refId = refToken.slice(1);
+      if (match.index > lastIndex) parts.push(val.slice(lastIndex, match.index));
+      if (lead) parts.push(lead);
+      parts.push(
+        <button
+          key={`${match.index}_${refToken}`}
+          type="button"
+          onClick={e => {
+            e.stopPropagation();
+            jumpToShortId(refId);
+          }}
+          className="text-cyan-600 dark:text-cyan-400 hover:underline font-mono"
+          title={`点击跳转到 ${refId}`}
+        >
+          {refToken}
+        </button>
+      );
+      lastIndex = match.index + match[0].length;
+    }
+    if (lastIndex < val.length) parts.push(val.slice(lastIndex));
+    return parts;
   };
 
   return (
@@ -102,8 +149,16 @@ export const CanvasNode: React.FC<NodeProps<GameNode>> = ({ id, data, selected }
       }
       className={`rounded-xl border transition-all shadow-lg select-none ${
         portalTarget ? 'border-dashed' : ''
-      } ${
-        selected
+      } ${isDimmed ? 'opacity-25' : 'opacity-100'} ${
+        isWalkthroughCurrent
+          ? 'ring-4 ring-emerald-500 border-emerald-400'
+          : isTraceRoot
+          ? 'ring-2 ring-indigo-500 border-indigo-400'
+          : isUpstream
+          ? 'ring-2 ring-cyan-400 border-cyan-400'
+          : isDownstream
+          ? 'ring-2 ring-amber-400 border-amber-400'
+          : selected
           ? 'ring-2 ring-indigo-500 border-indigo-400'
           : portalTarget
           ? 'border-indigo-400/70'
@@ -233,9 +288,15 @@ export const CanvasNode: React.FC<NodeProps<GameNode>> = ({ id, data, selected }
               return (
                 <div
                   key={block.id}
-                  onDoubleClick={() => openTableModal(id, block.id)}
+                  onDoubleClick={() => {
+                    if (portalTarget) {
+                      jumpToCanvasNode(portalTarget.canvasId, portalTarget.nodeId);
+                    } else {
+                      openTableModal(id, block.id);
+                    }
+                  }}
                   className="rounded-lg bg-slate-50 dark:bg-[#0d1117] border border-slate-200 dark:border-slate-800 overflow-hidden cursor-pointer hover:border-indigo-500/70 transition-colors"
-                  title="双击进入宽屏表格编辑"
+                  title={portalTarget ? '代理节点：双击跳转到源节点编辑表格' : '双击进入宽屏表格编辑'}
                 >
                   <div className="flex items-center justify-between px-2 py-1.5 bg-slate-100 dark:bg-[#1c222d] border-b border-slate-200 dark:border-slate-800">
                     <div className="flex items-center gap-1.5 text-[11px] font-semibold text-slate-600 dark:text-slate-300">
@@ -246,12 +307,16 @@ export const CanvasNode: React.FC<NodeProps<GameNode>> = ({ id, data, selected }
                       type="button"
                       onClick={(e) => {
                         e.stopPropagation();
-                        openTableModal(id, block.id);
+                        if (portalTarget) {
+                          jumpToCanvasNode(portalTarget.canvasId, portalTarget.nodeId);
+                        } else {
+                          openTableModal(id, block.id);
+                        }
                       }}
                       className="text-[10px] text-indigo-400 hover:text-indigo-300 flex items-center gap-0.5"
                     >
                       <Maximize2 className="w-2.5 h-2.5" />
-                      宽屏编辑
+                      {portalTarget ? '跳源节点' : '宽屏编辑'}
                     </button>
                   </div>
                   <div className="overflow-x-auto">
@@ -296,15 +361,16 @@ export const CanvasNode: React.FC<NodeProps<GameNode>> = ({ id, data, selected }
                 <div className="flex items-center justify-between gap-1 text-[11px] text-slate-400">
                   <button
                     type="button"
-                    onClick={() => updateBlock(id, block.id, { collapsed: !block.collapsed })}
-                    className="flex items-center gap-1 hover:text-slate-200 min-w-0"
+                    disabled={Boolean(portalTarget)}
+                    onClick={() => !portalTarget && updateBlock(id, block.id, { collapsed: !block.collapsed })}
+                    className="flex items-center gap-1 hover:text-slate-200 min-w-0 disabled:cursor-default"
                   >
                     {block.collapsed ? <ChevronRight className="w-3 h-3 shrink-0" /> : <ChevronDown className="w-3 h-3 shrink-0" />}
                     <ImageIcon className="w-3 h-3 text-pink-400 shrink-0" />
                     <span className="truncate max-w-[125px]">{block.filename}</span>
                   </button>
                   <div className="flex items-center gap-1 shrink-0">
-                    {!block.collapsed && (
+                    {!block.collapsed && !portalTarget && (
                       <div className="flex items-center rounded border border-slate-300 dark:border-slate-700 overflow-hidden">
                         {IMAGE_SIZE_LABELS.map(item => (
                           <button
@@ -341,10 +407,11 @@ export const CanvasNode: React.FC<NodeProps<GameNode>> = ({ id, data, selected }
                 )}
                 <input
                   type="text"
+                  readOnly={Boolean(portalTarget)}
                   value={block.description}
-                  onChange={e => updateBlock(id, block.id, { description: e.target.value })}
+                  onChange={e => !portalTarget && updateBlock(id, block.id, { description: e.target.value })}
                   placeholder={block.filename}
-                  className="w-full text-[11px] px-2 py-1 rounded bg-white dark:bg-[#161b22] border border-slate-300 dark:border-slate-700 text-slate-800 dark:text-slate-200 placeholder:text-slate-400 focus:outline-none focus:border-indigo-500"
+                  className="w-full text-[11px] px-2 py-1 rounded bg-white dark:bg-[#161b22] border border-slate-300 dark:border-slate-700 text-slate-800 dark:text-slate-200 placeholder:text-slate-400 focus:outline-none focus:border-indigo-500 read-only:opacity-75"
                 />
               </div>
             );

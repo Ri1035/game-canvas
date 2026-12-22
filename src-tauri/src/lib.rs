@@ -102,7 +102,40 @@ fn sanitize_filename(name: &str) -> String {
         .collect();
     let trimmed = cleaned.trim().trim_matches('.');
     if trimmed.is_empty() {
-        "asset.png".to_string()
+        return "asset.png".to_string();
+    }
+    let stem_upper = Path::new(trimmed)
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .unwrap_or("")
+        .to_ascii_uppercase();
+    let is_windows_reserved = matches!(
+        stem_upper.as_str(),
+        "CON"
+            | "PRN"
+            | "AUX"
+            | "NUL"
+            | "COM1"
+            | "COM2"
+            | "COM3"
+            | "COM4"
+            | "COM5"
+            | "COM6"
+            | "COM7"
+            | "COM8"
+            | "COM9"
+            | "LPT1"
+            | "LPT2"
+            | "LPT3"
+            | "LPT4"
+            | "LPT5"
+            | "LPT6"
+            | "LPT7"
+            | "LPT8"
+            | "LPT9"
+    );
+    if is_windows_reserved {
+        format!("_{trimmed}")
     } else {
         trimmed.to_string()
     }
@@ -712,7 +745,7 @@ mod tests {
     use super::*;
 
     fn temp_test_dir(tag: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("gamecanvas_test_{tag}_{}", unix_ms_now()));
+        let dir = std::env::temp_dir().join(format!("koka_nodemap_test_{tag}_{}", unix_ms_now()));
         fs::create_dir_all(&dir).unwrap();
         dir
     }
@@ -722,6 +755,7 @@ mod tests {
         assert_eq!(sanitize_filename("../evil:a*b?.png"), "evil_a_b_.png");
         assert_eq!(sanitize_filename(".."), "asset.png");
         assert_eq!(sanitize_filename("   "), "asset.png");
+        assert_eq!(sanitize_filename("CON.png"), "_CON.png");
         assert_eq!(sanitize_filename("hero_ref.webp"), "hero_ref.webp");
     }
 

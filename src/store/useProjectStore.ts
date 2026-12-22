@@ -260,10 +260,21 @@ export const useProjectStore = create<ProjectStore>((set, get) => ({
     set(s => {
       if (!s.past.length) return s;
       const previous = s.past[s.past.length - 1];
+      const activeCanvas = previous.canvases.find(c => c.id === previous.activeCanvasId);
+      const validNodeId =
+        s.selectedNodeId && activeCanvas?.nodes.some(n => n.id === s.selectedNodeId)
+          ? s.selectedNodeId
+          : null;
+      const validEdgeId =
+        s.selectedEdgeId && activeCanvas?.edges.some(e => e.id === s.selectedEdgeId)
+          ? s.selectedEdgeId
+          : null;
       return {
         project: previous,
         past: s.past.slice(0, -1),
         future: [clone(s.project), ...s.future.slice(0, 29)],
+        selectedNodeId: validNodeId,
+        selectedEdgeId: validEdgeId,
         dirty: true
       };
     }),
@@ -272,10 +283,21 @@ export const useProjectStore = create<ProjectStore>((set, get) => ({
     set(s => {
       if (!s.future.length) return s;
       const next = s.future[0];
+      const activeCanvas = next.canvases.find(c => c.id === next.activeCanvasId);
+      const validNodeId =
+        s.selectedNodeId && activeCanvas?.nodes.some(n => n.id === s.selectedNodeId)
+          ? s.selectedNodeId
+          : null;
+      const validEdgeId =
+        s.selectedEdgeId && activeCanvas?.edges.some(e => e.id === s.selectedEdgeId)
+          ? s.selectedEdgeId
+          : null;
       return {
         project: next,
         past: [...s.past, clone(s.project)],
         future: s.future.slice(1),
+        selectedNodeId: validNodeId,
+        selectedEdgeId: validEdgeId,
         dirty: true
       };
     }),
@@ -372,6 +394,7 @@ export const useProjectStore = create<ProjectStore>((set, get) => ({
     })),
 
   onConnect: (connection) => {
+    if (!connection.source || !connection.target || connection.source === connection.target) return;
     get().pushHistory();
     set(s => ({
       project: {
@@ -517,7 +540,10 @@ export const useProjectStore = create<ProjectStore>((set, get) => ({
     return newNode;
   },
 
-  updateNodeMeta: (nodeId, patch) =>
+  updateNodeMeta: (nodeId, patch) => {
+    if (patch.category !== undefined || patch.status !== undefined) {
+      get().pushHistory();
+    }
     set(s => ({
       project: {
         ...s.project,
@@ -536,7 +562,8 @@ export const useProjectStore = create<ProjectStore>((set, get) => ({
         updatedAt: new Date().toISOString()
       },
       dirty: true
-    })),
+    }));
+  },
 
   updateNodeInCanvas: (canvasId, nodeId, patch) =>
     set(s => ({

@@ -21,7 +21,7 @@ export const SidebarTree: React.FC = () => {
   const [draftName, setDraftName] = useState('');
 
   return (
-    <aside className="w-64 shrink-0 border-r border-slate-200 dark:border-slate-800 bg-white dark:bg-[#161b22] flex flex-col overflow-hidden">
+    <aside className="w-56 xl:w-64 shrink-0 border-r border-slate-200 dark:border-slate-800 bg-white dark:bg-[#161b22] flex flex-col overflow-hidden">
       {/* Multi-canvas directory tree */}
       <div className="p-3 border-b border-slate-200 dark:border-slate-800">
         <div className="flex items-center justify-between mb-2">
@@ -69,6 +69,8 @@ export const SidebarTree: React.FC = () => {
                     onKeyDown={e => {
                       if (e.key === 'Enter') {
                         if (draftName.trim()) renameCanvas(canvas.id, draftName.trim());
+                        setEditingCanvasId(null);
+                      } else if (e.key === 'Escape') {
                         setEditingCanvasId(null);
                       }
                     }}

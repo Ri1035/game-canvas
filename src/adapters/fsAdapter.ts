@@ -19,7 +19,8 @@ function stripEmbeddedDataUrlsForDisk(project: ProjectData): ProjectData {
   cloned.canvases.forEach(canvas => {
     canvas.nodes.forEach(node => {
       node.data.blocks = node.data.blocks.map(block => {
-        if (block.kind === 'image' && block.assetPath && block.src.startsWith('asset')) {
+        // Windows WebView2 serves Tauri assets via http://asset.localhost/... rather than asset://
+        if (block.kind === 'image' && block.assetPath && block.src && !block.src.startsWith('data:')) {
           return { ...block, src: '' };
         }
         return block;

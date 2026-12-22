@@ -80,7 +80,7 @@ export interface PatchApplyStats {
 export interface LintIssue {
   id: string;
   severity: 'warn' | 'error';
-  code: 'orphan' | 'dead_end_ui' | 'broken_edge' | 'duplicate_short_id' | 'empty_node';
+  code: 'orphan' | 'dead_end_ui' | 'broken_edge' | 'broken_portal' | 'duplicate_short_id' | 'empty_node';
   message: string;
   canvasId: string;
   canvasName: string;
@@ -349,6 +349,7 @@ export function applyCanvasPatch(patch: CanvasPatch): PatchApplyStats {
       const idx = nodes.findIndex(n => n.id === nodeId);
       if (idx === -1) return;
       const node = nodes[idx];
+      if (node.data.portalTarget) return;
       let blocks = [...node.data.blocks];
 
       if (upd.replaceMarkdown) {
@@ -552,6 +553,23 @@ export function lintProject(project: ProjectData): LintIssue[] {
           nodeId: node.id,
           shortId: node.data.shortId
         });
+      }
+      if (node.data.portalTarget) {
+        const srcCanvas = project.canvases.find(c => c.id === node.data.portalTarget?.canvasId);
+        const srcNode = srcCanvas?.nodes.find(n => n.id === node.data.portalTarget?.nodeId);
+        if (!srcNode) {
+          issues.push({
+            id: `broken_portal_${node.id}`,
+            severity: 'error',
+            code: 'broken_portal',
+            message: '跨画布代理指向的源节点已被删除或移动',
+            canvasId: canvas.id,
+            canvasName: canvas.name,
+            nodeId: node.id,
+            shortId: node.data.shortId
+          });
+        }
+        return;
       }
       const hasTextOrTable = node.data.blocks.some(
         b =>

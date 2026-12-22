@@ -2,6 +2,31 @@
 
 版本号严格采用两段格式（逢 10 进 1）：`v1.0` → `v1.1` → … → `v1.9` → `v2.0`。
 
+## v1.4 (2026-12-22)
+
+### 修复（全面项目审查）
+- 修复 [src/adapters/fsAdapter.ts](src/adapters/fsAdapter.ts) 保存 `project.json` 时 `startsWith('asset')` 无法匹配 Windows WebView2 `http://asset.localhost/...` 导致临时 URL 残留的问题。
+- 修复 [src/components/CanvasNode.tsx](src/components/CanvasNode.tsx) 代理节点内表格/图片块仍尝试编辑代理自身空 ID 的问题（改为只读镜像 + 一键跳源节点编辑）。
+- 修复 [src/utils/markdownImporter.ts](src/utils/markdownImporter.ts) 未识别 `PortalTo` 段落可能误覆写代理节点的问题。
+- 修复 [src/components/TableModal.tsx](src/components/TableModal.tsx) 弹窗外层粘贴拦截标题/筛选/`@引用` 搜索框内文本的问题。
+- 修复 [src/components/CanvasNode.tsx](src/components/CanvasNode.tsx) `@引用` 渲染正则仅匹配首个引用且易误判邮箱的问题，现支持单元格内多个独立 `@ID` / `@ID:ROW` 点击跳转。
+- 修复 [src/store/useProjectStore.ts](src/store/useProjectStore.ts) 自环连线拦截、`undo`/`redo` 后失效选中态清理，以及节点类型/状态切换补齐撤销快照。
+- 修复 [src/components/SidebarTree.tsx](src/components/SidebarTree.tsx) 画布重命名输入框不支持 `Escape` 取消的问题。
+- 修复 [src-tauri/src/lib.rs](src-tauri/src/lib.rs) 未过滤 Windows 保留设备名（`CON`/`PRN`/`AUX`/`NUL`/`COM1-9`/`LPT1-9`）的问题，并将测试临时目录前缀统一为 `koka_nodemap_test_`。
+- 增强 [src/services/canvasAgent.ts](src/services/canvasAgent.ts) `lintProject` 新增失效代理节点（`broken_portal`）检测，并禁止补丁引擎直接改写代理节点壳。
+
+### 新增
+- 新增**多视角滤镜**（`全部` / `流程视角` / `UI 视角` / `数值视角`），非目标节点与连线自动半透明淡化（[src/utils/graphAnalysis.ts](src/utils/graphAnalysis.ts)、[src/components/ReviewOverlays.tsx](src/components/ReviewOverlays.tsx)）。
+- 新增**上下游影响链高亮 Trace**：选中节点按 `T` 或点击按钮，BFS 高亮全部上游祖先（青色）、下游后代（琥珀色）与动态连线路径。
+- 新增**悬浮钉选参考窗（Pin）**与**双画布对比分屏**，跨画布编辑时可实时对照参考节点内容。
+- 新增**流程步进推演模式（Walkthrough）**：沿出边分支按钮模拟玩家动线，支持路径面包屑与回退。
+- 新增**底部状态栏实时结构体检（Linter）**：常驻显示画布/节点/连线计数及错误/警告徽章，点击展开并可一键定位问题节点。
+- 拆分 [src/components/CanvasModals.tsx](src/components/CanvasModals.tsx)，瘦身主文件 [src/App.tsx](src/App.tsx)。
+- 优化窄屏分屏布局响应宽度，并固定推演面板与 `whitespace-nowrap` 防止重叠或折行。
+
+### 变更
+- 升级应用与项目数据版本至 `v1.4`（`Cargo.toml` / `package.json` 机器清单因工具链 SemVer 限制记为 `1.4.0`）。
+
 ## v1.3 (2026-12-22)
 
 ### 变更

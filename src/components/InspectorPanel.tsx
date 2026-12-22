@@ -8,6 +8,7 @@ import {
   FileText,
   Image as ImageIcon,
   Maximize2,
+  Pin,
   Plus,
   Table2,
   Trash2,
@@ -28,6 +29,8 @@ interface InspectorPanelProps {
   onOpenTableModal: (nodeId: string, blockId: string) => void;
   onFocusNode: (nodeId: string) => void;
   onJumpToCanvasNode: (canvasId: string, nodeId: string) => void;
+  onTogglePin: (canvasId: string, nodeId: string) => void;
+  isPinned: boolean;
   onNotify: (msg: string) => void;
 }
 
@@ -41,6 +44,8 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
   onOpenTableModal,
   onFocusNode,
   onJumpToCanvasNode,
+  onTogglePin,
+  isPinned,
   onNotify
 }) => {
   const {
@@ -249,7 +254,17 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
           title="短 ID（导出锚点）"
           className="w-28 px-2 py-0.5 rounded text-xs font-mono font-bold text-indigo-500 dark:text-indigo-400 bg-slate-100 dark:bg-[#0d1117] border border-slate-300 dark:border-slate-700 focus:outline-none focus:border-indigo-500"
         />
-        <div className="flex items-center gap-2 shrink-0">
+        <div className="flex items-center gap-1.5 shrink-0">
+          <button
+            type="button"
+            onClick={() => onTogglePin(project.activeCanvasId, selectedNode.id)}
+            className={`text-xs flex items-center gap-0.5 ${
+              isPinned ? 'text-amber-500 dark:text-amber-400 font-semibold' : 'text-slate-400 hover:text-amber-400'
+            }`}
+            title={isPinned ? '取消悬浮钉选' : '钉选为左下角悬浮参考窗'}
+          >
+            <Pin className="w-3.5 h-3.5" />
+          </button>
           <button
             type="button"
             onClick={() => {
@@ -259,14 +274,14 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
             className="text-xs text-amber-600 dark:text-amber-400 hover:underline flex items-center gap-1"
             title="存为可复用的自定义模版（不含图片）"
           >
-            <BookmarkPlus className="w-3.5 h-3.5" /> 存为模版
+            <BookmarkPlus className="w-3.5 h-3.5" /> 模版
           </button>
           <button
             type="button"
             onClick={() => deleteNode(selectedNode.id)}
             className="text-xs text-red-500 dark:text-red-400 hover:text-red-300 flex items-center gap-1"
           >
-            <Trash2 className="w-3.5 h-3.5" /> 删除
+            <Trash2 className="w-3.5 h-3.5" />
           </button>
         </div>
       </div>

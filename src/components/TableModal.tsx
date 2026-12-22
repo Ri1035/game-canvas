@@ -106,6 +106,8 @@ export const TableModal: React.FC<TableModalProps> = ({ block, nodeTitle, projec
   }, [rows, filterText, sortCol, columnTypes]);
 
   const handlePasteTSV = (e: React.ClipboardEvent) => {
+    const target = e.target as HTMLElement | null;
+    if (target && target.dataset.ignoreTsvPaste === 'true') return;
     const text = e.clipboardData.getData('text/plain');
     if (!text) return;
     if (!text.includes('\t') && !text.includes('\n')) return;
@@ -167,6 +169,7 @@ export const TableModal: React.FC<TableModalProps> = ({ block, nodeTitle, projec
             <span className="text-xs text-slate-400 shrink-0">{nodeTitle} /</span>
             <input
               type="text"
+              data-ignore-tsv-paste="true"
               value={title}
               onChange={e => setTitle(e.target.value)}
               className="text-base font-bold bg-transparent border-b border-transparent focus:border-indigo-500 focus:outline-none text-slate-900 dark:text-white flex-1"
@@ -221,6 +224,7 @@ export const TableModal: React.FC<TableModalProps> = ({ block, nodeTitle, projec
             <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-2" />
             <input
               type="text"
+              data-ignore-tsv-paste="true"
               value={filterText}
               onChange={e => setFilterText(e.target.value)}
               placeholder="筛选表格内容..."
@@ -377,6 +381,7 @@ export const TableModal: React.FC<TableModalProps> = ({ block, nodeTitle, projec
             <AtSign className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
             <input
               type="text"
+              data-ignore-tsv-paste="true"
               autoFocus
               value={refPicker.query}
               onChange={e => setRefPicker({ ...refPicker, query: e.target.value })}
