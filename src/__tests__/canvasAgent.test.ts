@@ -2,11 +2,14 @@ import { describe, expect, it } from 'vitest';
 import {
   applyCanvasPatch,
   buildTaskPromptMarkdown,
+  buildTaskPromptPackage,
+  estimatePromptTokens,
   extractJsonPatch,
   findFreeNodePosition,
   lintProject,
   serializeCanvasContext
 } from '../services/canvasAgent';
+import { buildAgentExportPackage } from '../utils/markdownExporter';
 import { useProjectStore } from '../store/useProjectStore';
 import type { GameNode, ProjectData } from '../types/schema';
 
@@ -229,5 +232,199 @@ describe('locked red-line protection & TASK_PROMPT expansion', () => {
     expect(prompt).toContain('fireball');
     expect(prompt).toContain('high_ground');
     expect(prompt).not.toContain('hidden_art.png');
+    expect(prompt).toContain('Budget');
+  });
+});
+
+describe('v2.5 row-level ref lint, table primary key hygiene & delta TASK_PROMPT', () => {
+  it('validates @SHORT-ID:rowKey against target and portal tables without false positives', () => {
+    const project: ProjectData = {
+      version: '2.5',
+      name: '行级引用测试',
+      updatedAt: '2026-12-22T00:00:00.000Z',
+      activeCanvasId: 'c1',
+      canvases: [
+        {
+          id: 'c1',
+          name: '战斗画布',
+          nodes: [
+            makeNode('n_mech', 'MECH-01', 0, 0, {
+              blocks: [
+                {
+                  id: 'bm',
+                  kind: 'markdown',
+                  title: '技能调用',
+                  content:
+                    '合法行键 @DATA-03:fireball 与代理合法键 @PTR-DATA-03:heal_wave；无效行键 @DATA-03:meteor、@PTR-DATA-03:ghost_skill；缺失节点 @DATA-99:hp。'
+                }
+              ]
+            }),
+            makeNode('n_ptr', 'PTR-DATA-03', 360, 0, {
+              blocks: [],
+              portalTarget: { canvasId: 'c2', nodeId: 'n_skills' }
+            })
+          ],
+          edges: [{ id: 'e1', source: 'n_mech', target: 'n_ptr' }]
+        },
+        {
+          id: 'c2',
+          name: '数据画布',
+          nodes: [
+            makeNode('n_skills', 'DATA-03', 0, 0, {
+              category: 'data_table',
+              blocks: [
+                {
+                  id: 't1',
+                  kind: 'table',
+                  title: 'skills.json',
+                  columns: ['id', '名称'],
+                  rows: [
+                    ['fireball', '火球术'],
+                    ['heal_wave', '治疗波']
+                  ]
+                }
+              ]
+            })
+          ],
+          edges: []
+        }
+      ]
+    };
+
+    const issues = lintProject(project);
+    const brokenRowRefs = issues.filter(i => i.code === 'broken_row_ref').map(i => i.message);
+    const brokenRefs = issues.filter(i => i.code === 'broken_ref').map(i => i.message);
+
+    expect(brokenRowRefs).toEqual([
+      '引用了不存在的表格行键：@DATA-03:meteor',
+      '引用了不存在的表格行键：@PTR-DATA-03:ghost_skill'
+    ]);
+    expect(brokenRefs).toEqual(['引用了不存在的短 ID：@DATA-99']);
+  });
+
+  it('detects duplicate and missing table primary keys while ignoring completely blank rows', () => {
+    const project: ProjectData = {
+      version: '2.5',
+      name: '主键体检测试',
+      updatedAt: '2026-12-22T00:00:00.000Z',
+      activeCanvasId: 'c1',
+      canvases: [
+        {
+          id: 'c1',
+          name: '数据画布',
+          nodes: [
+            makeNode('n_data', 'DATA-01', 0, 0, {
+              category: 'data_table',
+              blocks: [
+                {
+                  id: 't_dup',
+                  kind: 'table',
+                  title: 'items.json',
+                  columns: ['id', '名称', '价格'],
+                  rows: [
+                    ['potion_hp', '红药', '50'],
+                    ['potion_hp', '大红药', '120'],
+                    ['', '无主键道具', '80'],
+                    ['', '', '']
+                  ]
+                }
+              ]
+            })
+          ],
+          edges: []
+        }
+      ]
+    };
+
+    const issues = lintProject(project);
+    expect(issues.filter(i => i.code === 'duplicate_table_key')).toHaveLength(1);
+    expect(issues.find(i => i.code === 'duplicate_table_key')?.message).toContain('potion_hp');
+    expect(issues.filter(i => i.code === 'empty_table_key')).toHaveLength(1);
+    expect(issues.find(i => i.code === 'empty_table_key')?.message).toContain('1 行缺少第 1 列主键');
+  });
+
+  it('estimates chars, lines, and mixed CJK/ASCII tokens accurately', () => {
+    expect(estimatePromptTokens('')).toEqual({ chars: 0, lines: 0, estimatedTokens: 0 });
+    const mixed = estimatePromptTokens('伤害公式\nfinal = base * 1.25');
+    expect(mixed.chars).toBe('伤害公式\nfinal = base * 1.25'.length);
+    expect(mixed.lines).toBe(2);
+    expect(mixed.estimatedTokens).toBeGreaterThanOrEqual(8);
+    expect(mixed.estimatedTokens).toBeLessThanOrEqual(14);
+  });
+
+  it('generates delta TASK_PROMPT.md from lastExportSnapshot with added, modified, removed nodes and @ref expansion', () => {
+    const baseProject: ProjectData = {
+      version: '2.5',
+      name: '增量施工包测试',
+      updatedAt: '2026-12-22T00:00:00.000Z',
+      activeCanvasId: 'c1',
+      canvases: [
+        {
+          id: 'c1',
+          name: '主画布',
+          nodes: [
+            makeNode('n1', 'MECH-01', 0, 0, {
+              blocks: [{ id: 'b1', kind: 'markdown', title: '规则', content: '初版规则' }]
+            }),
+            makeNode('n2', 'DATA-01', 380, 0, {
+              category: 'data_table',
+              blocks: [
+                { id: 't1', kind: 'table', title: 'skills.json', columns: ['id', 'dmg'], rows: [['slash', '40']] },
+                { id: 'i1', kind: 'image', filename: 'secret_ref.png', src: '', description: '' }
+              ]
+            }),
+            makeNode('n3', 'NOTE-01', 760, 0, {
+              category: 'note',
+              blocks: [{ id: 'b3', kind: 'markdown', title: '草稿', content: '待删' }]
+            })
+          ],
+          edges: [{ id: 'e1', source: 'n1', target: 'n2' }]
+        }
+      ]
+    };
+
+    // Without baseline -> falls back cleanly
+    const noBase = buildTaskPromptPackage(baseProject, null, { mode: 'delta' });
+    expect(noBase.hasBaseline).toBe(false);
+    expect(noBase.markdown).toContain('尚未执行过「导出 MD」建立基线快照');
+
+    // Capture export snapshot baseline
+    const exported = buildAgentExportPackage(baseProject);
+    const synced: ProjectData = { ...baseProject, lastExportSnapshot: exported.newSnapshot };
+
+    // Unchanged delta -> explicit empty delta notice
+    const unchanged = buildTaskPromptPackage(synced, null, { mode: 'delta' });
+    expect(unchanged.hasBaseline).toBe(true);
+    expect(unchanged.changedCount).toBe(0);
+    expect(unchanged.markdown).toContain('未检测到节点新增、修改或删除');
+
+    // Modify MECH-01 (referencing @DATA-01), add FLOW-01, delete NOTE-01
+    const mutated: ProjectData = {
+      ...synced,
+      canvases: [
+        {
+          ...synced.canvases[0],
+          nodes: [
+            makeNode('n1', 'MECH-01', 0, 0, {
+              blocks: [{ id: 'b1', kind: 'markdown', title: '规则', content: '二版规则，调用 @DATA-01:slash' }]
+            }),
+            synced.canvases[0].nodes[1],
+            makeNode('n4', 'FLOW-01', 760, 0, { category: 'flow' })
+          ]
+        }
+      ]
+    };
+
+    const deltaPkg = buildTaskPromptPackage(mutated, null, { mode: 'delta' });
+    expect(deltaPkg.hasBaseline).toBe(true);
+    expect(deltaPkg.changedCount).toBe(2);
+    expect(deltaPkg.removedCount).toBe(1);
+    expect(deltaPkg.markdown).toContain('[MECH-01] 节点 MECH-01 (修改)');
+    expect(deltaPkg.markdown).toContain('[FLOW-01] 节点 FLOW-01 (新增)');
+    expect(deltaPkg.markdown).toContain('[删除] `NOTE-01`');
+    expect(deltaPkg.markdown).toContain('slash');
+    expect(deltaPkg.markdown).not.toContain('secret_ref.png');
+    expect(deltaPkg.stats.chars).toBe(deltaPkg.markdown.length);
+    expect(deltaPkg.stats.estimatedTokens).toBeGreaterThan(20);
   });
 });

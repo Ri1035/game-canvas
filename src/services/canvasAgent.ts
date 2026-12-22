@@ -31,9 +31,14 @@ export {
 } from './patchParser';
 export {
   buildTaskPromptMarkdown,
+  buildTaskPromptPackage,
+  estimatePromptTokens,
   lintProject,
   serializeCanvasContext,
-  type LintIssue
+  type LintIssue,
+  type PromptTokenStats,
+  type TaskPromptMode,
+  type TaskPromptPackage
 } from './projectLinter';
 
 const uid = () => Math.random().toString(36).slice(2, 9);

@@ -94,6 +94,7 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
                 : 'text-slate-500 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
             }`}
             title="节点画布视图"
+            aria-label="节点画布视图"
           >
             <LayoutGrid className="w-3 h-3 shrink-0" />
             <span className="hidden xl:inline">画布</span>
@@ -107,6 +108,7 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
                 : 'text-slate-500 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
             }`}
             title="全局总表视图"
+            aria-label="全局总表视图"
           >
             <Table2 className="w-3 h-3 shrink-0" />
             <span className="hidden xl:inline">总表</span>

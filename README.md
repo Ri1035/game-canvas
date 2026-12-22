@@ -9,7 +9,7 @@
 透明本地文件夹存储 · Markdown 双向同步 · 内置 SSE 流式智能助手 · 天然兼容 Git
 
 <p>
-  <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/版本-v2.4-6366f1?style=flat-square" alt="版本 v2.4" /></a>
+  <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/版本-v2.5-6366f1?style=flat-square" alt="版本 v2.5" /></a>
   <img src="https://img.shields.io/badge/Tauri-v2-24C8DB?style=flat-square&logo=tauri&logoColor=white" alt="Tauri v2" />
   <img src="https://img.shields.io/badge/Rust-2021-DEA584?style=flat-square&logo=rust&logoColor=black" alt="Rust" />
   <img src="https://img.shields.io/badge/React-18-61DAFB?style=flat-square&logo=react&logoColor=black" alt="React 18" />
@@ -129,7 +129,7 @@ npm run tauri:build
 <details>
 <summary><b>换设备接手清单（点击展开）</b></summary>
 
-- **仓库基线**：`https://github.com/Ri1035/game-canvas.git`（分支 `main`，已发行标签 `v2.1`）。
+- **仓库基线**：`https://github.com/Ri1035/game-canvas.git`（分支 `main`，当前版本 `v2.5`）。
 - **不会随 Git 同步、需单独迁移或重配的本地数据**：
   - 桌面端配置目录 `%APPDATA%\com.ri1035.koka.nodemap\`（`app_config_dir()`）：`settings.json`（上次项目目录）、`ai_settings.json`（模型地址与 API Key）、`custom_templates.json`（跨项目自定义节点模版）。
   - 你的游戏设定项目目录：`project.json`、`assets/`、`exports/`、`.snapshots/`。
@@ -195,8 +195,9 @@ npm run tauri:build
 | `v2.1` | 已发行 | 内置「王国与恶魔」引导展示项目为默认项目（可自由编辑/删除、`0 错误 / 0 警告`）、Vitest 21 项与 Windows 安装包正式发行 |
 | `v2.2` | 已完成 | 自定义右键菜单、`Delete` 删除与红线强锁定开关、左右侧栏折叠、崩溃保护/草稿兜底、全局设置面板、免鉴权本地 `.agent_bridge/` 目录信箱协作 |
 | `v2.3` | 已完成 | 「智能助手」与设置页新增外部 Agent 一键接入提示词（一键复制、自动填入 `.agent_bridge` 真实路径），移除默认 `qwen2.5:7b` 占位显示误导，Vitest 24 项全通 |
-| `v2.4` | 当前源码 | 宽屏 Markdown 分屏编辑器与零依赖渲染、电子表格级 `TableModal`（键盘导航/光标粘贴/局部撤销/统计/CSV与MD导出）、光标处 `@` 补全、块移位与复制，Vitest 29 项全通 |
-| `v2.5+` | 规划中 | `@SHORT-ID:rowKey` 行级引用校验、增量变更 `TASK_PROMPT`、画布分组框、真实模型 SSE 联调 |
+| `v2.4` | 已完成 | 宽屏 Markdown 分屏编辑器与零依赖渲染、电子表格级 `TableModal`（键盘导航/光标粘贴/局部撤销/统计/CSV与MD导出）、光标处 `@` 补全、块移位与复制，Vitest 29 项全通 |
+| `v2.5` | 当前版本 | `@SHORT-ID:rowKey` 行级引用校验（含跨画布代理穿透与多段短 ID）、表格主键重复/缺键体检、基于 `CHANGES.md` 的增量 `TASK_PROMPT.md` 定向导出与本地 Token 预估、导出预览一键复制与图标按钮命中修复，Vitest 33 项全通 |
+| `v2.6+` | 规划中 | 画布分组框（Sub-Flows）、`Ctrl+K` 命令面板升级、真实模型 SSE 联调 |
 
 详细记录见 [CHANGELOG.md](CHANGELOG.md) 与 [docs/PLAN.md](docs/PLAN.md)。
 

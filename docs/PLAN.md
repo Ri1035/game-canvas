@@ -129,37 +129,40 @@
 - 强化 `InspectorSubViews.tsx` / `useProjectStore.ts`：块上移/下移/复制、保存与结构修改单步 `Ctrl+Z` 撤销、红线锁编辑提示。
 - 测试基线：Vitest **7 文件 / 29 项全通**，Rust **9/9 全通**。
 
-### 后续演进计划（v2.5+）
+### v2.5（已完成并本地打包）：体检深化、增量施工包与桌面端全链路编译验收
+- `projectLinter.ts` 新增 `@SHORT-ID:rowKey` 行级引用校验（支持跨画布代理穿透与多段短 ID 前缀）、`duplicate_table_key` 与 `empty_table_key` 表格主键体检（默认引导项目维持 `0 错误 / 0 警告`）。
+- `markdownExporter.ts` 导出 `computeProjectDelta`；`projectLinter.ts` 新增 `estimatePromptTokens`（纯本地零依赖）与 `buildTaskPromptPackage` 增量施工包导出模式（含已删节点提示与 `@引用` 展开）。
+- `AssistantPanel.tsx` 新增「增量施工包 (CHANGES)」入口及实时变更计数；`CanvasModals.tsx` 导出预览新增字符/行数/Token 预估与「复制全文」；`index.css` 新增 `button > svg { pointer-events: none; }` 修复图标按钮命中；`fs_ops.rs` 清理唯一 Clippy 提示。
+- 本机完整补齐 Rust `1.100.1` (`stable-x86_64-pc-windows-msvc` + `clippy`) 与 Visual Studio 2022 C++ Build Tools，完成 `npm run tauri:build` 打包并输出 `节点地图-KOKA_v2.5_x64-setup.exe`（`2.67 MiB`）与 `节点地图-KOKA_v2.5.exe`（`8.92 MiB`）至本地 `节点地图/` 目录（已加入 `.gitignore`）。
+- 测试基线：Vitest **7 文件 / 33 项全通**，Rust `cargo test` **9/9 全通**，`cargo clippy --all-targets -- -D warnings` **0 警告**。
+
+### 后续演进计划（v2.6+）
 
 按“每轮单一主题、单步可验证、避免上下文淹没”的原则拆分为独立里程碑：
 
-1. **v2.5（体检深化与增量施工包）**：
-   - `@SHORT-ID:rowKey` 行级引用校验（核对目标表格第 1 列主键存在性）与全项目表格主键重复/空键体检。
-   - 按 `CHANGES.md` 增量变更单定向导出 `TASK_PROMPT.md`，附带精确字符数与粗略 Token 估算（纯本地算法，零新增依赖）。
-   - 为工具栏纯图标按钮的 `<svg>` 补充 `pointer-events-none`，优化点击命中与自动化测试稳定性。
-2. **v2.6（画布分组框与命令面板升级）**：
+1. **v2.6（画布分组框与命令面板升级）**：
    - 基于 `@xyflow/react` v12 原生 Sub-Flows（`type: 'group'`、`parentId`、`extent: 'parent'`）实现可选画布分组框；严格维持节点数组中**父分组节点位于子节点之前**的拓扑顺序，动态入组/出组时完成画布绝对坐标与父级相对坐标换算，全部走单步 `pushHistory()` 撤销。
-   - 升级 `Ctrl+K` 为全局命令面板（融合节点/表格跳转、新建画布、自动排版、导出 MD、切换视角等快捷指令）。
-3. **v2.7（联调与桌面新版本发行）**：
+   - 升级 `Ctrl+K` 为全局命令面板（融合节点/表格跳转、新建画布、自动排版、导出 MD、切换视角、打开全局设置等快捷指令）。
+2. **v2.7（联调与新版本发布）**：
    - 真实模型端点联调（Ollama / LM Studio / OpenAI 兼容 / DeepSeek）验证 SSE 流式输出与 `cancel_ai_stream` 中止。
-   - 在已安装 Rust + MSVC 工具链环境运行 `cargo test`、`cargo clippy` 与 `npm run tauri:build`，发行最新 Windows NSIS 安装包与 GitHub Release。
+   - 回归全量测试与 NSIS 打包，并同步发布最新 GitHub Release。
 
 ## 5. 换设备交接与当前环境检查表
 
-- **仓库基线**：`https://github.com/Ri1035/game-canvas.git`（公开仓库，分支 `main`，源码当前版本 `v2.4`，最近已发行安装包标签 `v2.1`）。
-- **本机接手目录**：`C:\Users\29969\Desktop\KOKA\game-canvas`（已配置全局 Git 身份 `Ri1035 <koka2996978242@outlook.com>` 与 Windows Git Credential Manager 安全认证，无明文令牌落盘）。
-- **已验证通过（当前设备，2026-12-22）**：
-  - 前端依赖：`npm install` 完成（Node `v26.15.0` / npm `11.21.3`，PowerShell `CurrentUser` 策略设为 `RemoteSigned`）。
-  - 单元测试：`npm test`（Vitest **7 文件 / 29 项全通**，耗时 ~1.3s）。
-  - 生产构建：`npm run build`（`scripts/clean-dist.mjs` + `tsc` + Vite 6 分包，**0 错误 / 0 警告**，干净输出 8 文件 / ~748 KB）。
-  - 浏览器实机冒烟：本地 Chromium 访问 `http://localhost:5173`，确认页面标题 `节点地图-KOKA v2.4`、引导项目 3 画布 / 17 节点 / 15 连线 / 结构体检正常、撤销恢复、全局总表 17 行渲染、智能助手接入卡片及无虚假默认模型占位全部正常。
-  - 规范复核：仓库版本标识、文档与构建产物核验通过，严格遵循两段逢 10 进 1 版本规范。
-- **待按需补齐项（仅桌面端 Rust 编译/打包需要）**：
-  - WebView2 Runtime 已就绪（`155.0.4283.62`）；本机当前缺少 Rustup 与 Visual Studio C++ Build Tools（MSVC + Windows SDK）。
-  - 如需运行 `npm run tauri:dev`、`cargo test` 或 `npm run tauri:build`，可在**管理员 PowerShell** 中执行官方一键安装后重启终端：
-    ```powershell
-    winget install --id Rustlang.Rustup --exact
-    winget install --id Microsoft.VisualStudio.2022.BuildTools --override "--quiet --add Microsoft.VisualStudio.Workload.VCTools --includeRecommended"
-    ```
-- **未在当前环境验收**：Rust 端 `cargo test` / `cargo clippy` / `tauri:build`（待补齐上述工具链后执行）、真实模型接口联调。
+- **仓库基线**：`https://github.com/Ri1035/game-canvas.git`（公开仓库，分支 `main`，当前版本 `v2.5`，Git 标签同步至 `v2.5`）。
+- **本机目录与安装包约定**：
+  - 源码目录：`C:\Users\29969\Desktop\KOKA\game-canvas`（已配置全局 Git 身份 `Ri1035 <koka2996978242@outlook.com>` 与 Windows Git Credential Manager 认证）。
+  - 本地安装测试目录：`C:\Users\29969\Desktop\KOKA\game-canvas\节点地图`（已写入 `.gitignore`，存放 `节点地图-KOKA_v2.5_x64-setup.exe` 与便携版 `节点地图-KOKA_v2.5.exe`）。
+- **本机完整开发与编译工具链（已就绪并全量验证，2026-12-22）**：
+  - Node `v26.15.0` / npm `11.21.3`（PowerShell `CurrentUser` 策略 `RemoteSigned`）
+  - Rust `1.100.1` (`stable-x86_64-pc-windows-msvc`) / Cargo `1.100.1` / Clippy `0.1.100`
+  - Visual Studio 2022 C++ Build Tools（MSVC + Windows SDK）与 WebView2 Runtime（`155.0.4283.62`）
+- **已验证通过（v2.5）**：
+  - `npm test`：Vitest **7 文件 / 33 项全通**（~1.3s）。
+  - `npm run build`：`scripts/clean-dist.mjs` + `tsc` + Vite 6 分包，**0 错误 / 0 警告**。
+  - `cargo test --manifest-path src-tauri/Cargo.toml`：**9/9 全通**。
+  - `cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings`：**0 错误 / 0 警告**。
+  - `npm run tauri:build`：成功产出 `2.67 MiB` 简体中文 NSIS 安装包与 `8.92 MiB` 独立主程序。
+  - 本地 Chromium 实机冒烟：标题 `节点地图-KOKA v2.5`、工具栏纯图标按钮直接点击切换总表/画布、增量施工包与 Token 预估预览弹窗全部正常。
+- **未在当前环境验收**：真实模型接口（Ollama / LM Studio / OpenAI 兼容 / DeepSeek）端到端联调。
 - **仓库外需单独备份/重配**：`%APPDATA%\com.ri1035.koka.nodemap\`（`settings.json`、`ai_settings.json`、`custom_templates.json`）及用户游戏设定项目目录（`project.json`、`assets/`、`exports/`、`.snapshots/`）。

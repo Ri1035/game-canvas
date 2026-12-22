@@ -44,7 +44,7 @@ import {
   type MarkdownImportPlan
 } from './utils/markdownImporter';
 import { computeTraceSets, findReferencingPortals, matchesPerspective, type PerspectiveFilter } from './utils/graphAnalysis';
-import { buildTaskPromptMarkdown, lintProject, type LintIssue } from './services/canvasAgent';
+import { buildTaskPromptPackage, lintProject, type LintIssue, type TaskPromptMode } from './services/canvasAgent';
 import { AGENT_BRIDGE_PROTOCOL_MD } from './services/agentBridge';
 import { loadRecoveryDraft, useAutoSave } from './hooks/useAutoSave';
 import { useAppSettings } from './hooks/useAppSettings';
@@ -384,18 +384,20 @@ const CanvasWorkspace: React.FC = () => {
     showToast(`反向同步完成：更新 ${res.updated} 个 / 新增 ${res.added} 个（可 Ctrl+Z 撤销）`);
   }, [fitView, importPlan, showToast]);
 
-  const handleExportTaskPrompt = useCallback(async () => {
+  const handleExportTaskPrompt = useCallback(async (mode: TaskPromptMode = 'auto') => {
     try {
       const state = useProjectStore.getState();
-      const content = buildTaskPromptMarkdown(state.project, state.selectedNodeId);
-      const files = { 'TASK_PROMPT.md': content };
+      const pkg = buildTaskPromptPackage(state.project, state.selectedNodeId, { mode });
+      const files = { 'TASK_PROMPT.md': pkg.markdown };
       const res = await fsAdapter.exportMarkdownPackage(projectDir, files);
+      const label = mode === 'delta' ? '增量施工任务包' : '施工任务包';
+      const budget = `${pkg.stats.chars.toLocaleString()} 字符 / 约 ${pkg.stats.estimatedTokens.toLocaleString()} tokens`;
       setExportPreview({
         files,
         activeFile: 'TASK_PROMPT.md',
-        summary: `已生成施工任务包 TASK_PROMPT.md · ${res.location}`
+        summary: `已生成${label} TASK_PROMPT.md（${budget}）· ${res.location}`
       });
-      showToast('已生成 exports/TASK_PROMPT.md');
+      showToast(`已生成 exports/TASK_PROMPT.md（约 ${pkg.stats.estimatedTokens} tokens）`);
     } catch (err) {
       showToast(`生成施工包失败：${String(err)}`);
     }

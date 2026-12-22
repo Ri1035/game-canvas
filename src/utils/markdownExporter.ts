@@ -147,6 +147,59 @@ export interface AgentExportResult {
   changedSummary: { added: string[]; modified: string[]; removed: string[] };
 }
 
+export interface ProjectDeltaSummary {
+  hasBaseline: boolean;
+  addedShortIds: string[];
+  modifiedShortIds: string[];
+  removedEntries: ExportSnapshotEntry[];
+}
+
+/**
+ * Computes added/modified/removed nodes against `project.lastExportSnapshot`
+ * using the exact same Markdown hashing rules as `buildAgentExportPackage`.
+ */
+export function computeProjectDelta(project: ProjectData): ProjectDeltaSummary {
+  const prev = project.lastExportSnapshot;
+  const hasBaseline = Boolean(prev && Object.keys(prev).length > 0);
+  const currentHashes = new Map<string, string>();
+
+  project.canvases.forEach(canvas => {
+    const nodeMap = new Map<string, GameNode>(canvas.nodes.map(n => [n.id, n]));
+    canvas.nodes.forEach(node => {
+      const md = buildNodeMarkdown(node, canvas, nodeMap, project.canvases);
+      currentHashes.set(node.data.shortId, simpleHash(md));
+    });
+  });
+
+  if (!hasBaseline || !prev) {
+    return {
+      hasBaseline: false,
+      addedShortIds: Array.from(currentHashes.keys()),
+      modifiedShortIds: [],
+      removedEntries: []
+    };
+  }
+
+  const addedShortIds: string[] = [];
+  const modifiedShortIds: string[] = [];
+  const removedEntries: ExportSnapshotEntry[] = [];
+
+  for (const [shortId, hash] of currentHashes.entries()) {
+    if (!prev[shortId]) {
+      addedShortIds.push(shortId);
+    } else if (prev[shortId].hash !== hash) {
+      modifiedShortIds.push(shortId);
+    }
+  }
+  for (const [shortId, entry] of Object.entries(prev)) {
+    if (!currentHashes.has(shortId)) {
+      removedEntries.push(entry);
+    }
+  }
+
+  return { hasBaseline: true, addedShortIds, modifiedShortIds, removedEntries };
+}
+
 export function buildAgentExportPackage(project: ProjectData): AgentExportResult {
   const files: Record<string, string> = {};
   const newSnapshot: Record<string, ExportSnapshotEntry> = {};

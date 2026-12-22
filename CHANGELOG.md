@@ -2,6 +2,29 @@
 
 版本号严格采用两段格式（逢 10 进 1）：`v1.0` → `v1.1` → … → `v1.9` → `v2.0`。
 
+## v2.5 (2026-12-22)
+
+### 新增
+- **行级引用与表格主键体检**：
+  - 在 [src/services/projectLinter.ts](src/services/projectLinter.ts) 新增 `broken_row_ref` 校验：解析 `@SHORT-ID:rowKey`（支持跨画布代理节点穿透至源节点表格及 `PTR-DATA-03` 类多段短 ID 前缀），核对目标节点全部表格第 1 列主键存在性；节点本身缺失时不重复告警。
+  - 新增 `duplicate_table_key` 与 `empty_table_key` 表格主键体检：自动识别重复主键与非空行缺失第 1 列主键，同时忽略纯空行；默认引导项目「王国与恶魔」保持 **0 错误 / 0 警告**。
+- **基于 `CHANGES.md` 的增量施工包与本地 Token 预估**：
+  - 在 [src/utils/markdownExporter.ts](src/utils/markdownExporter.ts) 导出共用 `computeProjectDelta(project)`，复用与 `CHANGES.md` 一致的 Markdown 哈希计算新增/修改/删除差异。
+  - 在 [src/services/projectLinter.ts](src/services/projectLinter.ts) 新增零依赖中英混合预算估算 `estimatePromptTokens(text)` 与 `buildTaskPromptPackage(project, selectedNodeId, { mode })`，支持按增量差异跨画布提取变更节点、附带已删除节点清理清单、展开关联 `@引用` 表与代理源节点并严格排除图片；尚无导出基线时自动回退并给出提示。
+  - 在 [src/components/AssistantPanel.tsx](src/components/AssistantPanel.tsx) 新增「增量施工包 (CHANGES)」快捷入口与实时变更数量徽标；在 [src/components/CanvasModals.tsx](src/components/CanvasModals.tsx) 的导出预览弹窗顶部新增字符数、行数、预估 Token 徽标与「复制全文」按钮。
+
+### 修复与优化
+- **按钮图标点击命中修复**：在 [src/index.css](src/index.css) 为 `button > svg` 增加 `pointer-events: none`，并在 [src/components/TopToolbar.tsx](src/components/TopToolbar.tsx) 补充视图切换按钮 `aria-label`，消除纯图标按钮点击与自动化定位被内部 `<svg>` 拦截的问题。
+- **Rust Clippy 零警告清理**：优化 [src-tauri/src/fs_ops.rs](src-tauri/src/fs_ops.rs) 快照列表排序为 `sort_by_key(|a| std::cmp::Reverse(a.created_at_ms))`。
+- **本地安装包输出目录约定**：在 [`.gitignore`](.gitignore) 新增忽略 `节点地图/`，供本地存放手动安装测试产物。
+
+### 测试与打包
+- 在 [src/__tests__/canvasAgent.test.ts](src/__tests__/canvasAgent.test.ts) 新增 4 项单元测试，Vitest 提升至 **7 文件 / 33 项全通**；Rust `cargo test` **9/9 全通**，`cargo clippy --all-targets -- -D warnings` **0 警告**；`npm run build` 0 警告；浏览器端实机验证通过。
+- 完成 `npm run tauri:build` 正式打包：产出简体中文 Windows NSIS 安装包 **`2.67 MiB`**（`2,804,202` 字节，`节点地图/节点地图-KOKA_v2.5_x64-setup.exe`）与独立主程序 **`8.92 MiB`**（`9,351,168` 字节，`节点地图/节点地图-KOKA_v2.5.exe`）。
+
+### 变更
+- 按逢 10 进 1 规则升级应用与项目数据版本至 `v2.5`（`Cargo.toml` / `package.json` 机器清单记为 `2.5.0`），并同步更新 [README.md](README.md) 与 [docs/PLAN.md](docs/PLAN.md)。
+
 ## v2.4 (2026-12-22)
 
 ### 新增

@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   Bot,
@@ -8,6 +8,7 @@ import {
   ChevronUp,
   Copy,
   FileCode2,
+  GitCompareArrows,
   Loader2,
   RotateCcw,
   Send,
@@ -27,8 +28,10 @@ import {
   lintProject,
   serializeCanvasContext,
   type LintIssue,
-  type PatchApplyStats
+  type PatchApplyStats,
+  type TaskPromptMode
 } from '../services/canvasAgent';
+import { computeProjectDelta } from '../utils/markdownExporter';
 import { useProjectStore } from '../store/useProjectStore';
 
 interface AssistantPanelProps {
@@ -38,7 +41,7 @@ interface AssistantPanelProps {
   agentBridgeEnabled: boolean;
   onOpenSettings: () => void;
   onOpenAgentSettings: () => void;
-  onExportTaskPrompt: () => void;
+  onExportTaskPrompt: (mode?: TaskPromptMode) => void;
   onJumpToIssue: (issue: LintIssue) => void;
   onNotify: (msg: string) => void;
 }
@@ -96,6 +99,9 @@ export const AssistantPanel: React.FC<AssistantPanelProps> = ({
   ]);
 
   const connectPrompt = buildAgentConnectPrompt(projectDir);
+  const deltaInfo = useMemo(() => computeProjectDelta(project), [project]);
+  const deltaCount =
+    deltaInfo.addedShortIds.length + deltaInfo.modifiedShortIds.length + deltaInfo.removedEntries.length;
   const bridgeStatusLabel = bridgeActive
     ? '监听中'
     : !agentBridgeEnabled
@@ -415,13 +421,35 @@ export const AssistantPanel: React.FC<AssistantPanelProps> = ({
           </button>
           <button
             type="button"
-            onClick={onExportTaskPrompt}
+            onClick={() => onExportTaskPrompt('auto')}
             className="px-2 py-1.5 rounded-lg bg-slate-100 dark:bg-[#0d1117] hover:bg-purple-500/15 border border-slate-200 dark:border-slate-800 text-[11px] flex items-center gap-1.5"
           >
             <FileCode2 className="w-3 h-3 text-purple-400 shrink-0" />
             <span className="truncate">导出施工包</span>
           </button>
         </div>
+        <button
+          type="button"
+          onClick={() => onExportTaskPrompt('delta')}
+          className="w-full px-2.5 py-1.5 rounded-lg bg-slate-100 dark:bg-[#0d1117] hover:bg-indigo-500/15 border border-slate-200 dark:border-slate-800 text-[11px] flex items-center justify-between gap-2"
+          title="仅按上次「导出 MD」后的新增/修改/删除差异定向生成 TASK_PROMPT.md 并预估 Token"
+        >
+          <span className="flex items-center gap-1.5 min-w-0">
+            <GitCompareArrows className="w-3 h-3 text-indigo-400 shrink-0" />
+            <span className="truncate">增量施工包 (CHANGES)</span>
+          </span>
+          <span
+            className={`text-[10px] font-mono px-1.5 py-0.5 rounded shrink-0 ${
+              !deltaInfo.hasBaseline
+                ? 'bg-slate-200 dark:bg-slate-800 text-slate-500 dark:text-slate-400'
+                : deltaCount > 0
+                  ? 'bg-indigo-500/20 text-indigo-500 dark:text-indigo-300'
+                  : 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
+            }`}
+          >
+            {!deltaInfo.hasBaseline ? '未建基线' : deltaCount > 0 ? `${deltaCount} 项变更` : '无变更'}
+          </span>
+        </button>
       </div>
 
       {/* Feed */}
