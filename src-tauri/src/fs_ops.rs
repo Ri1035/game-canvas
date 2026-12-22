@@ -18,10 +18,25 @@ pub const AGENT_BRIDGE_DIR: &str = ".agent_bridge";
 pub const AGENT_BRIDGE_INBOX: &str = "inbox";
 pub const AGENT_BRIDGE_PROCESSED: &str = "processed";
 
-#[derive(Debug, Default, Serialize, Deserialize)]
+fn default_close_to_tray() -> bool {
+    true
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AppSettings {
     pub last_project_dir: Option<String>,
+    #[serde(default = "default_close_to_tray")]
+    pub close_to_tray: bool,
+}
+
+impl Default for AppSettings {
+    fn default() -> Self {
+        Self {
+            last_project_dir: None,
+            close_to_tray: true,
+        }
+    }
 }
 
 #[derive(Debug, Serialize)]
@@ -264,15 +279,23 @@ pub fn load_settings(app: &AppHandle) -> AppSettings {
         .unwrap_or_default()
 }
 
+pub fn save_settings(app: &AppHandle, settings: &AppSettings) -> Result<(), String> {
+    let path = config_file_path(app, SETTINGS_FILE)?;
+    let json =
+        serde_json::to_string_pretty(settings).map_err(|e| format!("序列化应用配置失败: {e}"))?;
+    atomic_write_text(&path, &json)
+}
+
 pub fn save_last_dir(app: &AppHandle, dir_path: &str) {
-    if let Ok(path) = config_file_path(app, SETTINGS_FILE) {
-        let settings = AppSettings {
-            last_project_dir: Some(dir_path.to_string()),
-        };
-        if let Ok(json) = serde_json::to_string_pretty(&settings) {
-            let _ = atomic_write_text(&path, &json);
-        }
-    }
+    let mut settings = load_settings(app);
+    settings.last_project_dir = Some(dir_path.to_string());
+    let _ = save_settings(app, &settings);
+}
+
+pub fn save_close_to_tray(app: &AppHandle, enabled: bool) -> Result<(), String> {
+    let mut settings = load_settings(app);
+    settings.close_to_tray = enabled;
+    save_settings(app, &settings)
 }
 
 pub fn allow_project_scope(app: &AppHandle, dir_path: &Path) -> Result<(), String> {
@@ -585,5 +608,17 @@ mod tests {
             .collect();
         assert_eq!(processed_entries.len(), 2);
         let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn app_settings_defaults_close_to_tray_on_legacy_json() {
+        let legacy = r#"{"lastProjectDir":"C:/demo"}"#;
+        let parsed: AppSettings = serde_json::from_str(legacy).unwrap();
+        assert_eq!(parsed.last_project_dir.as_deref(), Some("C:/demo"));
+        assert!(parsed.close_to_tray);
+
+        let explicit_off = r#"{"lastProjectDir":null,"closeToTray":false}"#;
+        let parsed_off: AppSettings = serde_json::from_str(explicit_off).unwrap();
+        assert!(!parsed_off.close_to_tray);
     }
 }

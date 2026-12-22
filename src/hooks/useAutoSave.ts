@@ -98,38 +98,67 @@ export function useAutoSave({
     return () => window.removeEventListener('beforeunload', onBeforeUnload);
   }, [dirty]);
 
+  const persistNow = useCallback(async () => {
+    if (!hydratedRef.current || !useProjectStore.getState().dirty) return;
+    const current = useProjectStore.getState().project;
+    const targetUpdatedAt = current.updatedAt;
+    if (fsAdapter.isDesktop() && !projectDir) {
+      try {
+        localStorage.setItem(RECOVERY_DRAFT_KEY, JSON.stringify(current));
+        setLastSavedAt(`${formatClockNow()} 草稿`);
+        if (useProjectStore.getState().project.updatedAt === targetUpdatedAt) {
+          markSaved();
+        }
+      } catch {
+        showToast('草稿缓存空间不足，建议绑定本地项目目录保存');
+      }
+      return;
+    }
+    try {
+      await fsAdapter.saveProject(projectDir, current);
+      if (projectDir) clearRecoveryDraft();
+      setLastSavedAt(formatClockNow());
+      if (useProjectStore.getState().project.updatedAt === targetUpdatedAt) {
+        markSaved();
+      }
+    } catch (err) {
+      showToast(`自动保存失败：${String(err)}`);
+    }
+  }, [markSaved, projectDir, showToast]);
+
+  // Flush pending edits immediately when hiding to tray or losing window focus
+  useEffect(() => {
+    const onBlur = () => {
+      if (autoSaveEnabled && useProjectStore.getState().dirty) {
+        void persistNow();
+      }
+    };
+    window.addEventListener('blur', onBlur);
+
+    let unlisten: (() => void) | null = null;
+    void fsAdapter.listenDesktopEvent('window-hidden-to-tray', () => {
+      if (useProjectStore.getState().dirty) {
+        void persistNow();
+      }
+    }).then(fn => {
+      unlisten = fn;
+    });
+
+    return () => {
+      window.removeEventListener('blur', onBlur);
+      if (unlisten) unlisten();
+    };
+  }, [autoSaveEnabled, persistNow]);
+
   // Persist project.json when bound, or local recovery draft when desktop has no bound directory yet
   useEffect(() => {
     if (!hydratedRef.current || !dirty || !autoSaveEnabled) return;
     if (timerRef.current !== null) {
       window.clearTimeout(timerRef.current);
     }
-    const targetUpdatedAt = projectUpdatedAt;
-    timerRef.current = window.setTimeout(async () => {
+    timerRef.current = window.setTimeout(() => {
       timerRef.current = null;
-      const current = useProjectStore.getState().project;
-      if (fsAdapter.isDesktop() && !projectDir) {
-        try {
-          localStorage.setItem(RECOVERY_DRAFT_KEY, JSON.stringify(current));
-          setLastSavedAt(`${formatClockNow()} 草稿`);
-          if (useProjectStore.getState().project.updatedAt === targetUpdatedAt) {
-            markSaved();
-          }
-        } catch {
-          showToast('草稿缓存空间不足，建议绑定本地项目目录保存');
-        }
-        return;
-      }
-      try {
-        await fsAdapter.saveProject(projectDir, current);
-        if (projectDir) clearRecoveryDraft();
-        setLastSavedAt(formatClockNow());
-        if (useProjectStore.getState().project.updatedAt === targetUpdatedAt) {
-          markSaved();
-        }
-      } catch (err) {
-        showToast(`自动保存失败：${String(err)}`);
-      }
+      void persistNow();
     }, 1500);
 
     return () => {
@@ -138,13 +167,14 @@ export function useAutoSave({
         timerRef.current = null;
       }
     };
-  }, [autoSaveEnabled, dirty, markSaved, projectDir, projectUpdatedAt, showToast]);
+  }, [autoSaveEnabled, dirty, persistNow, projectUpdatedAt]);
 
   return {
     autoSaveEnabled,
     lastSavedAt,
     markHydrated,
     recordSavedNow,
-    toggleAutoSave
+    toggleAutoSave,
+    flushSaveNow: persistNow
   };
 }

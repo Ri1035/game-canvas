@@ -9,7 +9,7 @@
 透明本地文件夹存储 · Markdown 双向同步 · 内置 SSE 流式智能助手 · 天然兼容 Git
 
 <p>
-  <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/版本-v2.6-6366f1?style=flat-square" alt="版本 v2.6" /></a>
+  <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/版本-v2.7-6366f1?style=flat-square" alt="版本 v2.7" /></a>
   <img src="https://img.shields.io/badge/Tauri-v2-24C8DB?style=flat-square&logo=tauri&logoColor=white" alt="Tauri v2" />
   <img src="https://img.shields.io/badge/Rust-2021-DEA584?style=flat-square&logo=rust&logoColor=black" alt="Rust" />
   <img src="https://img.shields.io/badge/React-18-61DAFB?style=flat-square&logo=react&logoColor=black" alt="React 18" />
@@ -129,7 +129,7 @@ npm run tauri:build
 <details>
 <summary><b>换设备接手清单（点击展开）</b></summary>
 
-- **仓库基线**：`https://github.com/Ri1035/game-canvas.git`（分支 `main`，当前版本 `v2.6`）。
+- **仓库基线**：`https://github.com/Ri1035/game-canvas.git`（分支 `main`，当前版本 `v2.7`）。
 - **不会随 Git 同步、需单独迁移或重配的本地数据**：
   - 桌面端配置目录 `%APPDATA%\com.ri1035.koka.nodemap\`（`app_config_dir()`）：`settings.json`（上次项目目录）、`ai_settings.json`（模型地址与 API Key）、`custom_templates.json`（跨项目自定义节点模版）。
   - 你的游戏设定项目目录：`project.json`、`assets/`、`exports/`、`.snapshots/`。
@@ -197,8 +197,9 @@ npm run tauri:build
 | `v2.3` | 已完成 | 「智能助手」与设置页新增外部 Agent 一键接入提示词（一键复制、自动填入 `.agent_bridge` 真实路径），移除默认 `qwen2.5:7b` 占位显示误导，Vitest 24 项全通 |
 | `v2.4` | 已完成 | 宽屏 Markdown 分屏编辑器与零依赖渲染、电子表格级 `TableModal`（键盘导航/光标粘贴/局部撤销/统计/CSV与MD导出）、光标处 `@` 补全、块移位与复制，Vitest 29 项全通 |
 | `v2.5` | 已打包 | `@SHORT-ID:rowKey` 行级引用校验（含跨画布代理穿透与多段短 ID）、表格主键重复/缺键体检、基于 `CHANGES.md` 的增量 `TASK_PROMPT.md` 定向导出与本地 Token 预估、导出预览一键复制与图标按钮命中修复，Vitest 33 项全通 |
-| `v2.6` | 当前版本 | Tiptap v3 所见即所得 Markdown 写作（选中悬浮格式栏、`/` 斜杠快捷插块、可点击 `@引用` 蓝色胶囊、复选框直勾与角落 `MD 源码` 切换）、右侧可拖拽拉宽写作抽屉（`320px~55%` + 一键窄/宽切换，边看画布边写）、画布节点自由宽高缩放（`NodeResizer` + 卡片内 `nowheel` 滚动 + 拉大自动显示全文），Vitest 37 项全通 |
-| `v2.7+` | 规划中 | 画布分组框（Sub-Flows）、`Ctrl+K` 命令面板升级、真实模型 SSE 联调 |
+| `v2.6` | 已打包 | Tiptap v3 所见即所得 Markdown 写作（选中悬浮格式栏、`/` 斜杠快捷插块、可点击 `@引用` 蓝色胶囊、复选框直勾与角落 `MD 源码` 切换）、右侧可拖拽拉宽写作抽屉（`320px~55%` + 一键窄/宽切换，边看画布边写）、画布节点自由宽高缩放（`NodeResizer` + 卡片内 `nowheel` 滚动 + 拉大自动显示全文），Vitest 37 项全通 |
+| `v2.7` | 当前版本 | Windows 系统托盘后台驻留（关闭主窗口默认最小化到托盘运行、左键秒唤、右键显示/隐藏/开关/完全退出、单实例防双开自动唤出、隐藏/失焦前即时自动保存）、右侧写作栏全方位拉宽拉长与放大（常驻可视拖拽抓手最高拉宽至 `82%`、顶栏三档「加宽/放大/还原」、节点属性头部一键精简折叠、Markdown 块底部自由拖拽拉长与一键侧栏拉满高度）、修复编辑器内 `Ctrl+B` 加粗误触收起左栏 |
+| `v2.8+` | 规划中 | 画布分组框（Sub-Flows）、`Ctrl+K` 命令面板升级、真实模型 SSE 联调 |
 
 详细记录见 [CHANGELOG.md](CHANGELOG.md) 与 [docs/PLAN.md](docs/PLAN.md)。
 

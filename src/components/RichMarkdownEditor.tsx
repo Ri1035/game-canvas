@@ -45,6 +45,9 @@ interface RichMarkdownEditorProps {
   autoFocus?: boolean;
   minHeightClass?: string;
   maxHeightClass?: string;
+  resizableHeight?: boolean;
+  heightPx?: number | null;
+  onHeightChange?: (height: number | null) => void;
 }
 
 interface FloatingPos {
@@ -86,9 +89,14 @@ export const RichMarkdownEditor: React.FC<RichMarkdownEditorProps> = ({
   compact = false,
   autoFocus = false,
   minHeightClass = 'min-h-[150px]',
-  maxHeightClass = ''
+  maxHeightClass = '',
+  resizableHeight = false,
+  heightPx = null,
+  onHeightChange
 }) => {
   const [sourceMode, setSourceMode] = useState(false);
+  const [dragHeightPx, setDragHeightPx] = useState<number | null>(null);
+  const bodyWrapRef = useRef<HTMLDivElement | null>(null);
   const [richRefRange, setRichRefRange] = useState<RichRefRange | null>(null);
   const [slashRange, setSlashRange] = useState<SlashRange | null>(null);
   const [menuPos, setMenuPos] = useState<FloatingPos>({ top: 0, left: 0 });
@@ -144,7 +152,7 @@ export const RichMarkdownEditor: React.FC<RichMarkdownEditorProps> = ({
     shouldRerenderOnTransaction: true,
     editorProps: {
       attributes: {
-        class: `koka-tiptap focus:outline-none ${compact ? 'koka-tiptap-compact' : ''} ${minHeightClass}`
+        class: `koka-tiptap focus:outline-none ${minHeightClass}`
       },
       handleDOMEvents: {
         compositionstart: () => {
@@ -451,6 +459,34 @@ export const RichMarkdownEditor: React.FC<RichMarkdownEditorProps> = ({
         : 'text-slate-200 hover:bg-slate-700'
     }`;
 
+  const effectiveBodyHeight = dragHeightPx ?? heightPx;
+
+  const handleStartResizeHeight = (e: React.MouseEvent) => {
+    if (!resizableHeight) return;
+    e.preventDefault();
+    const startY = e.clientY;
+    const measured = bodyWrapRef.current?.getBoundingClientRect().height ?? 220;
+    const startH = effectiveBodyHeight ?? Math.max(160, Math.round(measured));
+    let latest = startH;
+    document.body.style.userSelect = 'none';
+    document.body.style.cursor = 'ns-resize';
+
+    const onMove = (ev: MouseEvent) => {
+      latest = Math.min(1200, Math.max(150, Math.round(startH + (ev.clientY - startY))));
+      setDragHeightPx(latest);
+    };
+    const onUp = () => {
+      window.removeEventListener('mousemove', onMove);
+      window.removeEventListener('mouseup', onUp);
+      document.body.style.userSelect = '';
+      document.body.style.cursor = '';
+      setDragHeightPx(null);
+      onHeightChange?.(latest);
+    };
+    window.addEventListener('mousemove', onMove);
+    window.addEventListener('mouseup', onUp);
+  };
+
   return (
     <div
       ref={containerRef}
@@ -701,10 +737,14 @@ export const RichMarkdownEditor: React.FC<RichMarkdownEditorProps> = ({
 
       {/* Editor Body */}
       {sourceMode ? (
-        <div className="relative flex-1 flex flex-col min-h-0">
+        <div
+          ref={bodyWrapRef}
+          style={effectiveBodyHeight ? { height: effectiveBodyHeight } : undefined}
+          className={`relative flex flex-col min-h-0 ${effectiveBodyHeight ? 'shrink-0' : 'flex-1'}`}
+        >
           <textarea
             ref={sourceTextareaRef}
-            rows={compact ? Math.min(16, Math.max(6, value.split('\n').length + 1)) : 18}
+            rows={effectiveBodyHeight ? undefined : compact ? Math.min(18, Math.max(7, value.split('\n').length + 1)) : 18}
             value={value}
             onChange={e => handleSourceChange(e.target.value, e.target.selectionStart)}
             onClick={e => {
@@ -737,7 +777,9 @@ export const RichMarkdownEditor: React.FC<RichMarkdownEditorProps> = ({
               }
             }}
             placeholder="支持标准 Markdown 语法，输入 @ 补全节点或表格行..."
-            className={`w-full flex-1 px-3 py-2.5 text-xs font-mono leading-relaxed bg-transparent focus:outline-none resize-y ${minHeightClass} ${maxHeightClass}`}
+            className={`w-full flex-1 px-3 py-2.5 text-xs font-mono leading-relaxed bg-transparent focus:outline-none ${
+              resizableHeight ? 'resize-none' : 'resize-y'
+            } ${minHeightClass} ${maxHeightClass}`}
           />
           {sourceRefRange && filteredSourceRefs.length > 0 && (
             <RefPickerPopover
@@ -762,7 +804,11 @@ export const RichMarkdownEditor: React.FC<RichMarkdownEditorProps> = ({
         </div>
       ) : (
         <div
-          className={`flex-1 overflow-y-auto px-3 py-2.5 cursor-text ${maxHeightClass}`}
+          ref={bodyWrapRef}
+          style={effectiveBodyHeight ? { height: effectiveBodyHeight } : undefined}
+          className={`overflow-y-auto px-3 py-2.5 cursor-text ${compact ? 'koka-tiptap-compact' : ''} ${
+            effectiveBodyHeight ? 'shrink-0' : `flex-1 ${minHeightClass}`
+          } ${maxHeightClass}`}
           onClick={e => {
             if (e.target === e.currentTarget && editor) {
               editor.commands.focus('end');
@@ -770,6 +816,30 @@ export const RichMarkdownEditor: React.FC<RichMarkdownEditorProps> = ({
           }}
         >
           <EditorContent editor={editor} />
+        </div>
+      )}
+
+      {resizableHeight && (
+        <div
+          role="separator"
+          aria-orientation="horizontal"
+          aria-label="上下拖动拉长或调高编辑区"
+          title="按住上下拖动拉长编辑区（双击恢复自适应高度）"
+          onMouseDown={handleStartResizeHeight}
+          onDoubleClick={() => onHeightChange?.(null)}
+          className={`group h-2.5 rounded-b-lg border-t border-slate-200/80 dark:border-slate-800/90 flex items-center justify-center cursor-ns-resize transition-colors select-none shrink-0 ${
+            dragHeightPx !== null
+              ? 'bg-indigo-500/20'
+              : 'bg-slate-50/60 dark:bg-[#0d1117]/60 hover:bg-indigo-500/15'
+          }`}
+        >
+          <span
+            className={`w-10 h-1 rounded-full transition-colors ${
+              dragHeightPx !== null
+                ? 'bg-indigo-500'
+                : 'bg-slate-300 dark:bg-slate-600 group-hover:bg-indigo-400'
+            }`}
+          />
         </div>
       )}
 

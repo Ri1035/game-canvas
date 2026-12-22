@@ -1,9 +1,10 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   ArrowDown,
   ArrowLeft,
   ArrowRight,
   ArrowUp,
+  ChevronsUpDown,
   CopyPlus,
   Crosshair,
   ExternalLink,
@@ -179,6 +180,7 @@ interface InspectorBlockListProps {
   blocks: ContentBlock[];
   project: ProjectData;
   focusedBlockId?: string | null;
+  isWideDrawer?: boolean;
   onJumpToShortId?: (shortId: string) => void;
   onUpdateBlock: (nodeId: string, blockId: string, patch: Partial<ContentBlock>) => void;
   onMoveBlock: (nodeId: string, blockId: string, dir: 'up' | 'down') => void;
@@ -193,6 +195,7 @@ export const InspectorBlockList: React.FC<InspectorBlockListProps> = ({
   blocks,
   project,
   focusedBlockId,
+  isWideDrawer = false,
   onJumpToShortId,
   onUpdateBlock,
   onMoveBlock,
@@ -202,6 +205,8 @@ export const InspectorBlockList: React.FC<InspectorBlockListProps> = ({
   onOpenMarkdownModal
 }) => {
   const blockRefs = useRef<Record<string, HTMLDivElement | null>>({});
+  const [blockHeights, setBlockHeights] = useState<Record<string, number>>({});
+  const [tallBlockId, setTallBlockId] = useState<string | null>(null);
 
   useEffect(() => {
     if (!focusedBlockId) return;
@@ -210,6 +215,18 @@ export const InspectorBlockList: React.FC<InspectorBlockListProps> = ({
       el.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
     }
   }, [focusedBlockId]);
+
+  const toggleTallBlock = (blockId: string) => {
+    setTallBlockId(prev => {
+      const next = prev === blockId ? null : blockId;
+      if (next) {
+        window.requestAnimationFrame(() => {
+          blockRefs.current[blockId]?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        });
+      }
+      return next;
+    });
+  };
 
   return (
   <div className="space-y-3">
@@ -260,14 +277,28 @@ export const InspectorBlockList: React.FC<InspectorBlockListProps> = ({
               <CopyPlus className="w-3 h-3" />
             </button>
             {block.kind === 'markdown' && (
-              <button
-                type="button"
-                onClick={() => onOpenMarkdownModal(nodeId, block.id)}
-                className="p-0.5 text-slate-400 hover:text-indigo-400"
-                title="在独立大窗中写作"
-              >
-                <Maximize2 className="w-3 h-3" />
-              </button>
+              <>
+                <button
+                  type="button"
+                  onClick={() => toggleTallBlock(block.id)}
+                  className={`p-0.5 rounded transition-colors ${
+                    tallBlockId === block.id
+                      ? 'text-indigo-500 dark:text-indigo-400 bg-indigo-500/15'
+                      : 'text-slate-400 hover:text-indigo-400'
+                  }`}
+                  title={tallBlockId === block.id ? '还原自适应高度' : '在侧栏内拉长占满写作高度（也可拖动底部手柄）'}
+                >
+                  <ChevronsUpDown className="w-3 h-3" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onOpenMarkdownModal(nodeId, block.id)}
+                  className="p-0.5 text-slate-400 hover:text-indigo-400"
+                  title="在独立大窗中写作"
+                >
+                  <Maximize2 className="w-3 h-3" />
+                </button>
+              </>
             )}
             <button
               type="button"
@@ -295,10 +326,24 @@ export const InspectorBlockList: React.FC<InspectorBlockListProps> = ({
               onChange={nextMd => onUpdateBlock(nodeId, block.id, { content: nextMd })}
               project={project}
               onJumpToShortId={onJumpToShortId}
-              compact
+              compact={!isWideDrawer}
               autoFocus={focusedBlockId === block.id}
-              minHeightClass="min-h-[140px]"
-              maxHeightClass="max-h-[460px]"
+              minHeightClass={isWideDrawer ? 'min-h-[210px]' : 'min-h-[170px]'}
+              resizableHeight
+              heightPx={
+                tallBlockId === block.id
+                  ? Math.max(460, (typeof window !== 'undefined' ? window.innerHeight : 900) - 230)
+                  : blockHeights[block.id] ?? null
+              }
+              onHeightChange={nextH => {
+                if (tallBlockId === block.id) setTallBlockId(null);
+                setBlockHeights(prev => {
+                  const copy = { ...prev };
+                  if (nextH === null) delete copy[block.id];
+                  else copy[block.id] = nextH;
+                  return copy;
+                });
+              }}
             />
           </>
         )}

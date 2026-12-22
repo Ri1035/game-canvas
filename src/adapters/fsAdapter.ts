@@ -1,4 +1,5 @@
 import { convertFileSrc, invoke, isTauri } from '@tauri-apps/api/core';
+import { listen } from '@tauri-apps/api/event';
 import { deepClone } from '../utils/clone';
 import type { CustomNodeTemplate, ImageBlock, ImportedMarkdownFile, ProjectData, SnapshotMeta } from '../types/schema';
 
@@ -264,5 +265,33 @@ export const fsAdapter = {
       fileName,
       resultJson: JSON.stringify(result, null, 2)
     });
+  },
+
+  async getCloseToTray(): Promise<boolean> {
+    if (!isTauri()) return true;
+    try {
+      return await invoke<boolean>('get_close_to_tray');
+    } catch {
+      return true;
+    }
+  },
+
+  async setCloseToTray(enabled: boolean): Promise<boolean> {
+    if (!isTauri()) return enabled;
+    return invoke<boolean>('set_close_to_tray', { enabled });
+  },
+
+  async quitApp(): Promise<void> {
+    if (!isTauri()) return;
+    await invoke('quit_app');
+  },
+
+  async listenDesktopEvent<T>(eventName: string, handler: (payload: T) => void): Promise<() => void> {
+    if (!isTauri()) return () => {};
+    try {
+      return await listen<T>(eventName, ev => handler(ev.payload));
+    } catch {
+      return () => {};
+    }
   }
 };

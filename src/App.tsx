@@ -10,7 +10,18 @@ import {
   type OnConnectStartParams
 } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
-import { ChevronsLeftRight, PanelLeftOpen, PanelRightClose, PanelRightOpen, SlidersHorizontal, Wand2, X } from 'lucide-react';
+import {
+  ChevronsLeftRight,
+  GripVertical,
+  Maximize2,
+  Minimize2,
+  PanelLeftOpen,
+  PanelRightClose,
+  PanelRightOpen,
+  SlidersHorizontal,
+  Wand2,
+  X
+} from 'lucide-react';
 import { CanvasNode, CanvasNodeContext } from './components/CanvasNode';
 import { SidebarTree } from './components/SidebarTree';
 import { InspectorPanel } from './components/InspectorPanel';
@@ -170,7 +181,8 @@ const CanvasWorkspace: React.FC = () => {
     lastSavedAt,
     markHydrated,
     recordSavedNow,
-    toggleAutoSave: handleToggleAutoSave
+    toggleAutoSave: handleToggleAutoSave,
+    flushSaveNow
   } = useAutoSave({
     dirty,
     projectDir,
@@ -842,12 +854,25 @@ const CanvasWorkspace: React.FC = () => {
     [project.activeCanvasId]
   );
 
-  const maxRightWidth = Math.max(360, Math.round(viewportWidth * 0.55));
+  const handleQuitApp = useCallback(async () => {
+    await flushSaveNow();
+    await fsAdapter.quitApp();
+  }, [flushSaveNow]);
+
+  const maxRightWidth = Math.max(420, Math.round(viewportWidth * 0.82));
+  const standardRightWidth = 380;
+  const wideRightWidth = Math.min(maxRightWidth, Math.max(540, Math.round(viewportWidth * 0.48)));
+  const expandedRightWidth = Math.min(maxRightWidth, Math.max(760, Math.round(viewportWidth * 0.72)));
   const clampedRightWidth = Math.min(
     maxRightWidth,
     Math.max(320, rightDragWidth ?? prefs.sidebarRightWidth)
   );
-  const isRightDrawerWide = clampedRightWidth >= 480;
+  const rightDrawerMode: 'standard' | 'wide' | 'expanded' =
+    clampedRightWidth >= Math.min(maxRightWidth - 24, Math.round(viewportWidth * 0.62))
+      ? 'expanded'
+      : clampedRightWidth >= 460
+        ? 'wide'
+        : 'standard';
 
   useEffect(() => {
     const onResize = () => setViewportWidth(window.innerWidth);
@@ -856,10 +881,14 @@ const CanvasWorkspace: React.FC = () => {
   }, []);
 
   const handleToggleRightWidth = useCallback(() => {
-    const wideTarget = Math.min(maxRightWidth, Math.max(520, Math.round(viewportWidth * 0.46)));
-    const nextWidth = isRightDrawerWide ? 360 : wideTarget;
+    const nextWidth =
+      rightDrawerMode === 'standard'
+        ? wideRightWidth
+        : rightDrawerMode === 'wide'
+          ? expandedRightWidth
+          : standardRightWidth;
     updatePrefs({ sidebarRightWidth: nextWidth });
-  }, [isRightDrawerWide, maxRightWidth, updatePrefs, viewportWidth]);
+  }, [expandedRightWidth, rightDrawerMode, updatePrefs, wideRightWidth]);
 
   const handleStartResizeRightDrawer = useCallback(
     (e: React.MouseEvent) => {
@@ -894,16 +923,15 @@ const CanvasWorkspace: React.FC = () => {
     (nodeId: string, blockId: string) => {
       setSelectedNodeId(nodeId);
       setRightPanelTab('inspector');
-      const comfortWidth = Math.min(maxRightWidth, Math.max(520, Math.round(viewportWidth * 0.44)));
       const nextPrefs: Partial<typeof prefs> = {};
       if (!prefs.sidebarRightOpen) nextPrefs.sidebarRightOpen = true;
-      if (prefs.sidebarRightWidth < 460) nextPrefs.sidebarRightWidth = comfortWidth;
+      if (prefs.sidebarRightWidth < 500) nextPrefs.sidebarRightWidth = wideRightWidth;
       if (Object.keys(nextPrefs).length > 0) {
         updatePrefs(nextPrefs);
       }
       setFocusedBlockId(blockId);
     },
-    [maxRightWidth, prefs.sidebarRightOpen, prefs.sidebarRightWidth, setSelectedNodeId, updatePrefs, viewportWidth]
+    [prefs.sidebarRightOpen, prefs.sidebarRightWidth, setSelectedNodeId, updatePrefs, wideRightWidth]
   );
 
   useEffect(() => {
@@ -1145,18 +1173,43 @@ const CanvasWorkspace: React.FC = () => {
               {prefs.sidebarRightOpen ? (
                 <section
                   style={{ width: clampedRightWidth }}
-                  className="relative shrink-0 border-l border-slate-200 dark:border-slate-800 bg-white dark:bg-[#161b22] flex flex-col min-h-0 overflow-hidden"
+                  className="relative shrink-0 border-l border-slate-200 dark:border-slate-800 bg-white dark:bg-[#161b22] flex flex-col min-h-0"
                 >
-                  {/* Draggable left-edge handle for fluid canvas + writing side-by-side */}
+                  {/* Visible draggable left-edge grip handle (320px ~ 82% viewport width) */}
                   <div
                     role="separator"
                     aria-orientation="vertical"
                     aria-label="拖动调整右侧写作抽屉宽度"
-                    title="左右拖动调整写作区宽度（双击重置为 360px）"
+                    title="左右拖动自由拉宽/缩小侧栏（最高 82% 视口宽，双击恢复 380px）"
                     onMouseDown={handleStartResizeRightDrawer}
-                    onDoubleClick={() => updatePrefs({ sidebarRightWidth: 360 })}
-                    className="absolute inset-y-0 left-0 w-1.5 -ml-0.5 z-30 cursor-col-resize hover:bg-indigo-500/60 active:bg-indigo-500 transition-colors"
-                  />
+                    onDoubleClick={() => updatePrefs({ sidebarRightWidth: standardRightWidth })}
+                    className={`group absolute inset-y-0 -left-1.5 w-3 z-30 cursor-col-resize flex items-center justify-center ${
+                      rightDragWidth !== null ? 'bg-indigo-500/20' : 'hover:bg-indigo-500/15'
+                    } transition-colors`}
+                  >
+                    <div
+                      className={`w-0.5 h-full transition-colors ${
+                        rightDragWidth !== null
+                          ? 'bg-indigo-500'
+                          : 'bg-transparent group-hover:bg-indigo-500/70'
+                      }`}
+                    />
+                    <div
+                      className={`absolute flex items-center justify-center w-3.5 h-11 rounded-full border shadow-sm transition-all ${
+                        rightDragWidth !== null
+                          ? 'bg-indigo-600 border-indigo-400 text-white scale-105'
+                          : 'bg-white/95 dark:bg-[#1f2630] border-slate-300 dark:border-slate-600 text-slate-400 group-hover:border-indigo-400 group-hover:text-indigo-400'
+                      }`}
+                    >
+                      <GripVertical className="w-3 h-3" />
+                    </div>
+                    {rightDragWidth !== null && (
+                      <div className="pointer-events-none absolute -left-24 px-2 py-0.5 rounded-md bg-slate-900/95 text-indigo-300 border border-indigo-500/50 text-[10px] font-mono whitespace-nowrap shadow-lg">
+                        {clampedRightWidth}px · {Math.round((clampedRightWidth / Math.max(1, viewportWidth)) * 100)}%
+                      </div>
+                    )}
+                  </div>
+                  <div className="flex-1 flex flex-col min-h-0 overflow-hidden">
                   <div className="flex items-stretch border-b border-slate-200 dark:border-slate-800 text-xs shrink-0">
                     <button
                       type="button"
@@ -1185,13 +1238,42 @@ const CanvasWorkspace: React.FC = () => {
                     <button
                       type="button"
                       onClick={handleToggleRightWidth}
-                      title={isRightDrawerWide ? '切回标准宽度 (360px)' : '展开宽屏写作抽屉（左侧画布保持可见）'}
-                      aria-label={isRightDrawerWide ? '切回标准宽度' : '展开宽屏写作抽屉'}
-                      className={`px-2 border-b-2 border-transparent hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors ${
-                        isRightDrawerWide ? 'text-indigo-500 dark:text-indigo-400' : 'text-slate-400 hover:text-slate-200'
+                      title={
+                        rightDrawerMode === 'standard'
+                          ? '展开宽栏写作模式（48% 宽，可继续拖左边缘至 82%）'
+                          : rightDrawerMode === 'wide'
+                            ? '放大写作侧栏（72% 宽，同时保留左侧画布视野）'
+                            : '还原标准侧栏宽度 (380px)'
+                      }
+                      aria-label={
+                        rightDrawerMode === 'standard'
+                          ? '展开宽栏写作抽屉'
+                          : rightDrawerMode === 'wide'
+                            ? '放大写作侧栏'
+                            : '切回标准宽度'
+                      }
+                      className={`px-2 border-b-2 border-transparent hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors flex items-center gap-1 text-[11px] whitespace-nowrap shrink-0 ${
+                        rightDrawerMode !== 'standard'
+                          ? 'text-indigo-500 dark:text-indigo-400 font-medium'
+                          : 'text-slate-500 dark:text-slate-400 hover:text-slate-200'
                       }`}
                     >
-                      <ChevronsLeftRight className="w-3.5 h-3.5" />
+                      {rightDrawerMode === 'standard' ? (
+                        <>
+                          <ChevronsLeftRight className="w-3.5 h-3.5" />
+                          <span>加宽</span>
+                        </>
+                      ) : rightDrawerMode === 'wide' ? (
+                        <>
+                          <Maximize2 className="w-3 h-3" />
+                          <span>放大</span>
+                        </>
+                      ) : (
+                        <>
+                          <Minimize2 className="w-3 h-3" />
+                          <span>还原</span>
+                        </>
+                      )}
                     </button>
                     <button
                       type="button"
@@ -1216,6 +1298,7 @@ const CanvasWorkspace: React.FC = () => {
                       onTogglePin={handleTogglePin}
                       onRequestDeleteNode={handleRequestDeleteNode}
                       focusedBlockId={focusedBlockId}
+                      isWideDrawer={rightDrawerMode !== 'standard'}
                       isPinned={isSelectedPinned}
                       onNotify={showToast}
                     />
@@ -1235,6 +1318,7 @@ const CanvasWorkspace: React.FC = () => {
                       onNotify={showToast}
                     />
                   )}
+                  </div>
                 </section>
               ) : (
                 <button
@@ -1329,6 +1413,7 @@ const CanvasWorkspace: React.FC = () => {
             onOpenAiSettings={() => setAiSettingsOpen(true)}
             onOpenSnapshots={handleOpenSnapshots}
             onReinitBridge={handleReinitBridge}
+            onQuitApp={fsAdapter.isDesktop() ? handleQuitApp : undefined}
             onNotify={showToast}
             onClose={() => setSettingsOpen(false)}
           />

@@ -1,6 +1,8 @@
 import React, { useMemo, useState } from 'react';
 import {
   BookmarkPlus,
+  ChevronDown,
+  ChevronUp,
   Crosshair,
   ExternalLink,
   FileText,
@@ -33,6 +35,7 @@ interface InspectorPanelProps {
   onTogglePin: (canvasId: string, nodeId: string) => void;
   onRequestDeleteNode: (nodeId: string) => void;
   focusedBlockId?: string | null;
+  isWideDrawer?: boolean;
   isPinned: boolean;
   onNotify: (msg: string) => void;
 }
@@ -46,6 +49,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
   onTogglePin,
   onRequestDeleteNode,
   focusedBlockId,
+  isWideDrawer = false,
   isPinned,
   onNotify
 }) => {
@@ -74,6 +78,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
   const [savingTpl, setSavingTpl] = useState(false);
   const [tplNameDraft, setTplNameDraft] = useState('');
   const [portalTargetCanvas, setPortalTargetCanvas] = useState('');
+  const [metaCollapsed, setMetaCollapsed] = useState(false);
 
   const activeCanvas = project.canvases.find(c => c.id === project.activeCanvasId);
   const selectedNode = activeCanvas?.nodes.find(n => n.id === selectedNodeId) ?? null;
@@ -186,6 +191,19 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
         <div className="flex items-center gap-1.5 shrink-0">
           <button
             type="button"
+            onClick={() => setMetaCollapsed(prev => !prev)}
+            className={`text-[11px] px-1.5 py-0.5 rounded border flex items-center gap-0.5 transition-colors ${
+              metaCollapsed
+                ? 'border-indigo-500/50 bg-indigo-500/15 text-indigo-500 dark:text-indigo-300 font-medium'
+                : 'border-slate-200 dark:border-slate-700 text-slate-500 dark:text-slate-400 hover:text-indigo-400'
+            }`}
+            title={metaCollapsed ? '展开上方节点属性与添加块工具栏' : '折叠上方节点属性，释放更多正文写作高度'}
+          >
+            {metaCollapsed ? <ChevronDown className="w-3 h-3" /> : <ChevronUp className="w-3 h-3" />}
+            <span>{metaCollapsed ? '展开属性' : '精简头部'}</span>
+          </button>
+          <button
+            type="button"
             onClick={() => updateNodeMeta(selectedNode.id, { locked: !data.locked })}
             className={`text-xs flex items-center gap-0.5 ${
               data.locked ? 'text-rose-500 dark:text-rose-400 font-semibold' : 'text-slate-400 hover:text-rose-400'
@@ -257,97 +275,132 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
         </div>
       )}
 
-      {/* Title & Metadata */}
-      <div className="space-y-2.5">
-        <div>
-          <label className="block text-[11px] text-slate-400 mb-1">节点标题</label>
-          <input
-            type="text"
-            value={data.title}
-            onChange={e => updateNodeMeta(selectedNode.id, { title: e.target.value })}
-            className="w-full px-2.5 py-1.5 rounded-lg text-xs bg-slate-50 dark:bg-[#0d1117] border border-slate-300 dark:border-slate-700 focus:outline-none focus:border-indigo-500"
-          />
-        </div>
-
-        <div className="grid grid-cols-2 gap-2">
-          <div>
-            <label className="block text-[11px] text-slate-400 mb-1">节点类型</label>
-            <select
-              value={data.category}
-              onChange={e => updateNodeMeta(selectedNode.id, { category: e.target.value as NodeCategory })}
-              className="w-full px-2 py-1.5 rounded-lg text-xs bg-slate-50 dark:bg-[#0d1117] border border-slate-300 dark:border-slate-700 focus:outline-none"
-            >
-              {Object.values(NODE_TYPE_META).map(m => (
-                <option key={m.type} value={m.type} className="bg-white dark:bg-[#161b22]">{m.label}</option>
-              ))}
-            </select>
-          </div>
-          <div>
-            <label className="block text-[11px] text-slate-400 mb-1">开发状态</label>
-            <select
-              value={data.status}
-              onChange={e => updateNodeMeta(selectedNode.id, { status: e.target.value as DevStatus })}
-              className="w-full px-2 py-1.5 rounded-lg text-xs bg-slate-50 dark:bg-[#0d1117] border border-slate-300 dark:border-slate-700 focus:outline-none"
-            >
-              {Object.entries(DEV_STATUS_META).map(([k, v]) => (
-                <option key={k} value={k} className="bg-white dark:bg-[#161b22]">{v.label}</option>
-              ))}
-            </select>
-          </div>
-        </div>
-      </div>
-
-      {/* Add Content Blocks */}
-      <div className="pt-2 border-t border-slate-200 dark:border-slate-800">
-        <div className="text-[11px] font-semibold text-slate-400 mb-2">添加内容块（支持直接 Ctrl+V 贴图）</div>
-        <div className="grid grid-cols-3 gap-1.5">
-          <button
-            type="button"
-            onClick={() => addBlock(selectedNode.id, 'markdown')}
-            className="px-2 py-1.5 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-indigo-500/20 text-[11px] flex items-center justify-center gap-1"
-          >
-            <FileText className="w-3 h-3" /> 文本
-          </button>
-          <button
-            type="button"
-            onClick={() => addBlock(selectedNode.id, 'table')}
-            className="px-2 py-1.5 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-cyan-500/20 text-[11px] flex items-center justify-center gap-1"
-          >
-            <Table2 className="w-3 h-3" /> 表格
-          </button>
-          <label className="px-2 py-1.5 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-pink-500/20 text-[11px] flex items-center justify-center gap-1 cursor-pointer">
-            <Upload className="w-3 h-3" /> 图片
-            <input
-              type="file"
-              accept="image/*"
-              className="hidden"
-              onChange={e => {
-                const file = e.target.files?.[0];
-                if (file) handleImageFile(selectedNode.id, file);
-                e.target.value = '';
-              }}
+      {metaCollapsed ? (
+        <div className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-slate-100/80 dark:bg-[#0d1117] border border-slate-200 dark:border-slate-800 text-xs">
+          <div className="flex items-center gap-1.5 min-w-0">
+            <span
+              className="w-2 h-2 rounded-full shrink-0"
+              style={{ backgroundColor: NODE_TYPE_META[data.category]?.color ?? '#6366f1' }}
             />
-          </label>
+            <span className="font-semibold truncate">{data.title}</span>
+            <span className="text-[10px] text-slate-400 shrink-0">
+              · {DEV_STATUS_META[data.status]?.label ?? data.status}
+            </span>
+          </div>
+          <div className="flex items-center gap-1 shrink-0">
+            <button
+              type="button"
+              onClick={() => addBlock(selectedNode.id, 'markdown')}
+              className="px-1.5 py-0.5 rounded bg-slate-200/80 dark:bg-slate-800 hover:bg-indigo-500/20 text-[10px]"
+              title="新增文本块"
+            >
+              +文本
+            </button>
+            <button
+              type="button"
+              onClick={() => addBlock(selectedNode.id, 'table')}
+              className="px-1.5 py-0.5 rounded bg-slate-200/80 dark:bg-slate-800 hover:bg-cyan-500/20 text-[10px]"
+              title="新增表格块"
+            >
+              +表格
+            </button>
+          </div>
         </div>
-      </div>
+      ) : (
+        <>
+          {/* Title & Metadata */}
+          <div className={isWideDrawer ? 'grid grid-cols-12 gap-2 items-end' : 'space-y-2.5'}>
+            <div className={isWideDrawer ? 'col-span-6' : ''}>
+              <label className="block text-[11px] text-slate-400 mb-1">节点标题</label>
+              <input
+                type="text"
+                value={data.title}
+                onChange={e => updateNodeMeta(selectedNode.id, { title: e.target.value })}
+                className="w-full px-2.5 py-1.5 rounded-lg text-xs bg-slate-50 dark:bg-[#0d1117] border border-slate-300 dark:border-slate-700 focus:outline-none focus:border-indigo-500"
+              />
+            </div>
 
-      {(typeof selectedNode.style?.width === 'number' || typeof selectedNode.style?.height === 'number') && (
-        <div className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-slate-100 dark:bg-[#0d1117] border border-slate-200 dark:border-slate-800 text-[11px]">
-          <span className="font-mono text-slate-500 dark:text-slate-400">
-            自定义尺寸：{typeof selectedNode.style?.width === 'number' ? `${Math.round(selectedNode.style.width)}px` : '默认宽'} ×{' '}
-            {typeof selectedNode.style?.height === 'number' ? `${Math.round(selectedNode.style.height)}px` : '自动高'}
-          </span>
-          <button
-            type="button"
-            onClick={() => {
-              resetNodeSize(selectedNode.id);
-              onNotify('已恢复节点默认尺寸（可 Ctrl+Z 撤销）');
-            }}
-            className="text-indigo-500 dark:text-indigo-400 hover:underline flex items-center gap-1 shrink-0"
-          >
-            <RotateCcw className="w-3 h-3" /> 恢复默认
-          </button>
-        </div>
+            <div className={isWideDrawer ? 'col-span-6 grid grid-cols-2 gap-2' : 'grid grid-cols-2 gap-2'}>
+              <div>
+                <label className="block text-[11px] text-slate-400 mb-1">节点类型</label>
+                <select
+                  value={data.category}
+                  onChange={e => updateNodeMeta(selectedNode.id, { category: e.target.value as NodeCategory })}
+                  className="w-full px-2 py-1.5 rounded-lg text-xs bg-slate-50 dark:bg-[#0d1117] border border-slate-300 dark:border-slate-700 focus:outline-none"
+                >
+                  {Object.values(NODE_TYPE_META).map(m => (
+                    <option key={m.type} value={m.type} className="bg-white dark:bg-[#161b22]">{m.label}</option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="block text-[11px] text-slate-400 mb-1">开发状态</label>
+                <select
+                  value={data.status}
+                  onChange={e => updateNodeMeta(selectedNode.id, { status: e.target.value as DevStatus })}
+                  className="w-full px-2 py-1.5 rounded-lg text-xs bg-slate-50 dark:bg-[#0d1117] border border-slate-300 dark:border-slate-700 focus:outline-none"
+                >
+                  {Object.entries(DEV_STATUS_META).map(([k, v]) => (
+                    <option key={k} value={k} className="bg-white dark:bg-[#161b22]">{v.label}</option>
+                  ))}
+                </select>
+              </div>
+            </div>
+          </div>
+
+          {/* Add Content Blocks */}
+          <div className="pt-2 border-t border-slate-200 dark:border-slate-800">
+            <div className="text-[11px] font-semibold text-slate-400 mb-2">添加内容块（支持直接 Ctrl+V 贴图）</div>
+            <div className="grid grid-cols-3 gap-1.5">
+              <button
+                type="button"
+                onClick={() => addBlock(selectedNode.id, 'markdown')}
+                className="px-2 py-1.5 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-indigo-500/20 text-[11px] flex items-center justify-center gap-1"
+              >
+                <FileText className="w-3 h-3" /> 文本
+              </button>
+              <button
+                type="button"
+                onClick={() => addBlock(selectedNode.id, 'table')}
+                className="px-2 py-1.5 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-cyan-500/20 text-[11px] flex items-center justify-center gap-1"
+              >
+                <Table2 className="w-3 h-3" /> 表格
+              </button>
+              <label className="px-2 py-1.5 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-pink-500/20 text-[11px] flex items-center justify-center gap-1 cursor-pointer">
+                <Upload className="w-3 h-3" /> 图片
+                <input
+                  type="file"
+                  accept="image/*"
+                  className="hidden"
+                  onChange={e => {
+                    const file = e.target.files?.[0];
+                    if (file) handleImageFile(selectedNode.id, file);
+                    e.target.value = '';
+                  }}
+                />
+              </label>
+            </div>
+          </div>
+
+          {(typeof selectedNode.style?.width === 'number' || typeof selectedNode.style?.height === 'number') && (
+            <div className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-slate-100 dark:bg-[#0d1117] border border-slate-200 dark:border-slate-800 text-[11px]">
+              <span className="font-mono text-slate-500 dark:text-slate-400">
+                自定义尺寸：{typeof selectedNode.style?.width === 'number' ? `${Math.round(selectedNode.style.width)}px` : '默认宽'} ×{' '}
+                {typeof selectedNode.style?.height === 'number' ? `${Math.round(selectedNode.style.height)}px` : '自动高'}
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  resetNodeSize(selectedNode.id);
+                  onNotify('已恢复节点默认尺寸（可 Ctrl+Z 撤销）');
+                }}
+                className="text-indigo-500 dark:text-indigo-400 hover:underline flex items-center gap-1 shrink-0"
+              >
+                <RotateCcw className="w-3 h-3" /> 恢复默认
+              </button>
+            </div>
+          )}
+        </>
       )}
 
       <InspectorBlockList
@@ -355,6 +408,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
         blocks={data.blocks}
         project={project}
         focusedBlockId={focusedBlockId}
+        isWideDrawer={isWideDrawer}
         onJumpToShortId={onJumpToShortId}
         onUpdateBlock={updateBlock}
         onMoveBlock={moveBlock}

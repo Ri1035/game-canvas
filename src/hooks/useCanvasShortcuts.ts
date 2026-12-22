@@ -45,7 +45,7 @@ export function useCanvasShortcuts({
         onSave();
         return;
       }
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'b') {
+      if (!isEditingText && (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'b') {
         e.preventDefault();
         onToggleLeftSidebar();
         return;

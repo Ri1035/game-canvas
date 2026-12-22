@@ -2,6 +2,29 @@
 
 版本号严格采用两段格式（逢 10 进 1）：`v1.0` → `v1.1` → … → `v1.9` → `v2.0`。
 
+## v2.7 (2026-12-22)
+
+### 新增
+- **Windows 系统托盘后台驻留与单实例唤醒**：
+  - [src-tauri/Cargo.toml](src-tauri/Cargo.toml) 启用 Tauri v2 官方 `tray-icon` 特性并接入 `tauri-plugin-single-instance`。
+  - [src-tauri/src/lib.rs](src-tauri/src/lib.rs) 与 [src-tauri/src/fs_ops.rs](src-tauri/src/fs_ops.rs) 实现原生系统托盘（左键单击/双击立即唤出并聚焦主窗口；右键提供「显示主窗口」「隐藏到托盘」「关闭窗口时最小化到托盘」勾选开关与「完全退出」）、主窗口关闭拦截（默认隐藏到托盘后台运行，并在 `settings.json` 持久化开关状态兼容旧版配置）以及单实例保护（后台驻留时再次双击图标自动唤出原窗口而不双开）。
+  - [src/adapters/fsAdapter.ts](src/adapters/fsAdapter.ts)、[src/hooks/useAutoSave.ts](src/hooks/useAutoSave.ts)、[src/hooks/useAppSettings.ts](src/hooks/useAppSettings.ts) 与 [src/components/SettingsModal.tsx](src/components/SettingsModal.tsx)：新增托盘状态双向实时同步、隐藏到托盘或窗口失焦时即时自动保存落盘，以及「全局设置 → 通用与保护」中的关闭到托盘开关与桌面端「完全退出」按钮。
+- **右侧写作栏全方位拉宽、拉长与一键放大体验**：
+  - [src/App.tsx](src/App.tsx) 与 [src/hooks/useAppSettings.ts](src/hooks/useAppSettings.ts)：将右侧栏左边缘拖拽手柄升级为常驻可见的居中胶囊抓手（拖动中实时浮现 `px · %` 提示，双击恢复 `380px`），最大拉宽上限从 `55%` 放宽至 **`82%`** 视口宽（持久化上限 `1800px`）；顶部升级为清晰带字的三档快捷按钮（`加宽 48%` → `放大 72%` → `还原 380px`），全程保留左侧画布可见。
+  - [src/components/InspectorPanel.tsx](src/components/InspectorPanel.tsx)：新增「精简头部 / 展开属性」一键折叠开关，可将上方标题/类型/状态/添加块折叠成紧凑单行摘要条释放纵向写作空间；宽栏模式下自动将标题、类型与状态合并为单行横排。
+  - [src/components/InspectorSubViews.tsx](src/components/InspectorSubViews.tsx) 与 [src/components/RichMarkdownEditor.tsx](src/components/RichMarkdownEditor.tsx)：取消侧栏 Markdown 块 `max-h-[460px]` 硬截断，新增底边显式上下拖拽拉长手柄（`150px ~ 1200px`，双击恢复自适应）与块头部一键「侧栏拉满高度」切换；宽栏状态下自动切换为更舒展的字号与行距。
+
+### 修复
+- **编辑器加粗快捷键冲突修复**：[src/hooks/useCanvasShortcuts.ts](src/hooks/useCanvasShortcuts.ts) 为 `Ctrl+B` 增加 `!isEditingText` 保护，避免在富文本写作时按 `Ctrl+B` 加粗误收起左侧目录栏。
+
+### 测试与打包
+- Vitest **8 文件 / 37 项全通**；Rust `cargo test` 提升至 **10/10 全通**（新增旧版 `settings.json` 兼容默认 `closeToTray: true` 单测）；`cargo clippy --all-targets -- -D warnings` **0 警告**；Vite 6 生产构建 **0 警告**。
+- 本地 Chromium 实机验收左边缘拉宽至 `66%`、三档切换（`380px / 768px / 1152px`）、精简头部释放 `156px`、底边自由拉长（`+200px`）、一键拉满（`646px`）、`Ctrl+B` 无冲突及设置页托盘项全部通过；桌面端真机实测关闭主窗口后进程留驻托盘后台运行、二次启动单实例自动唤回原窗口。
+- 完成 `npm run tauri:build` 正式打包：产出简体中文 Windows NSIS 安装包 **`2.89 MiB`**（`3,028,558` 字节，`节点地图/节点地图-KOKA_v2.7_x64-setup.exe`）与独立主程序 **`9.30 MiB`**（`9,747,968` 字节，`节点地图/节点地图-KOKA_v2.7.exe`）。
+
+### 变更
+- 按逢 10 进 1 规则升级应用与项目数据版本至 `v2.7`（`Cargo.toml` / `package.json` 机器清单记为 `2.7.0`），同步更新 [README.md](README.md) 与 [docs/PLAN.md](docs/PLAN.md)。
+
 ## v2.6 (2026-12-22)
 
 ### 新增

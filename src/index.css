@@ -27,7 +27,8 @@ button > svg {
 .dark .koka-tiptap {
   color: #e2e8f0;
 }
-.koka-tiptap-compact {
+.koka-tiptap-compact,
+.koka-tiptap-compact .koka-tiptap {
   font-size: 12.5px;
   line-height: 1.6;
 }

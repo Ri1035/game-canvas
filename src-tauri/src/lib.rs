@@ -8,16 +8,42 @@ use ai_proxy::{
 use fs_ops::{
     allow_project_scope, atomic_write_text, complete_agent_bridge_cmd, config_file_path,
     init_agent_bridge_dir, list_snapshots_in_dir, load_settings, poll_agent_bridge_inbox_dir,
-    resolve_safe_relative, save_last_dir, write_agent_bridge_state_file, write_asset_to_dir,
-    write_exports_to_dir, write_snapshot_to_dir, AgentBridgeCommand, ExportResult,
-    ImportedMarkdownFile, SaveAssetResult, SnapshotEntry, AI_SETTINGS_FILE, CUSTOM_TEMPLATES_FILE,
-    PROJECT_FILE, SNAPSHOTS_DIR,
+    resolve_safe_relative, save_close_to_tray, save_last_dir, write_agent_bridge_state_file,
+    write_asset_to_dir, write_exports_to_dir, write_snapshot_to_dir, AgentBridgeCommand,
+    ExportResult, ImportedMarkdownFile, SaveAssetResult, SnapshotEntry, AI_SETTINGS_FILE,
+    CUSTOM_TEMPLATES_FILE, PROJECT_FILE, SNAPSHOTS_DIR,
 };
 use std::collections::HashMap;
 use std::fs;
 use std::path::PathBuf;
-use tauri::AppHandle;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Mutex;
+use tauri::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem};
+use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
+use tauri::{AppHandle, Emitter, Manager, State, WindowEvent};
 use tauri_plugin_dialog::DialogExt;
+
+struct TrayRuntimeState {
+    close_to_tray: AtomicBool,
+    tray_toggle_item: Mutex<Option<CheckMenuItem<tauri::Wry>>>,
+}
+
+impl TrayRuntimeState {
+    fn new() -> Self {
+        Self {
+            close_to_tray: AtomicBool::new(true),
+            tray_toggle_item: Mutex::new(None),
+        }
+    }
+}
+
+fn show_main_window(app: &AppHandle) {
+    if let Some(window) = app.get_webview_window("main") {
+        let _ = window.unminimize();
+        let _ = window.show();
+        let _ = window.set_focus();
+    }
+}
 
 #[tauri::command]
 async fn select_project_directory(app: AppHandle) -> Result<Option<String>, String> {
@@ -238,12 +264,144 @@ fn complete_agent_bridge_command(
     complete_agent_bridge_cmd(&PathBuf::from(dir_path), &file_name, &result_json)
 }
 
+#[tauri::command]
+fn get_close_to_tray(state: State<'_, TrayRuntimeState>) -> bool {
+    state.close_to_tray.load(Ordering::Relaxed)
+}
+
+#[tauri::command]
+fn set_close_to_tray(
+    app: AppHandle,
+    state: State<'_, TrayRuntimeState>,
+    enabled: bool,
+) -> Result<bool, String> {
+    state.close_to_tray.store(enabled, Ordering::Relaxed);
+    save_close_to_tray(&app, enabled)?;
+    if let Ok(guard) = state.tray_toggle_item.lock() {
+        if let Some(item) = guard.as_ref() {
+            let _ = item.set_checked(enabled);
+        }
+    }
+    let _ = app.emit("tray-settings-changed", enabled);
+    Ok(enabled)
+}
+
+#[tauri::command]
+fn quit_app(app: AppHandle) {
+    app.exit(0);
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let runtime_state = AiRuntimeState::new().expect("failed to initialize HTTP runtime state");
+    let tray_state = TrayRuntimeState::new();
     tauri::Builder::default()
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+            show_main_window(app);
+        }))
         .manage(runtime_state)
+        .manage(tray_state)
         .plugin(tauri_plugin_dialog::init())
+        .setup(|app| {
+            let settings = load_settings(app.handle());
+            let initial_close_to_tray = settings.close_to_tray;
+            let state = app.state::<TrayRuntimeState>();
+            state
+                .close_to_tray
+                .store(initial_close_to_tray, Ordering::Relaxed);
+
+            let show_item = MenuItem::with_id(app, "tray_show", "显示主窗口", true, None::<&str>)?;
+            let hide_item = MenuItem::with_id(app, "tray_hide", "隐藏到托盘", true, None::<&str>)?;
+            let sep1 = PredefinedMenuItem::separator(app)?;
+            let close_to_tray_item = CheckMenuItem::with_id(
+                app,
+                "tray_toggle_close_to_tray",
+                "关闭窗口时最小化到托盘",
+                true,
+                initial_close_to_tray,
+                None::<&str>,
+            )?;
+            let sep2 = PredefinedMenuItem::separator(app)?;
+            let quit_item = MenuItem::with_id(app, "tray_quit", "完全退出", true, None::<&str>)?;
+
+            let tray_menu = Menu::with_items(
+                app,
+                &[
+                    &show_item,
+                    &hide_item,
+                    &sep1,
+                    &close_to_tray_item,
+                    &sep2,
+                    &quit_item,
+                ],
+            )?;
+
+            if let Ok(mut guard) = state.tray_toggle_item.lock() {
+                *guard = Some(close_to_tray_item);
+            }
+
+            let mut tray_builder = TrayIconBuilder::with_id("koka-main-tray")
+                .tooltip("节点地图-KOKA（点击打开主窗口）")
+                .menu(&tray_menu)
+                .show_menu_on_left_click(false)
+                .on_tray_icon_event(|tray, event| match event {
+                    TrayIconEvent::Click {
+                        button: MouseButton::Left,
+                        button_state: MouseButtonState::Up,
+                        ..
+                    }
+                    | TrayIconEvent::DoubleClick {
+                        button: MouseButton::Left,
+                        ..
+                    } => {
+                        show_main_window(tray.app_handle());
+                    }
+                    _ => {}
+                })
+                .on_menu_event(|app, event| match event.id.as_ref() {
+                    "tray_show" => show_main_window(app),
+                    "tray_hide" => {
+                        if let Some(window) = app.get_webview_window("main") {
+                            let _ = window.hide();
+                            let _ = window.emit("window-hidden-to-tray", ());
+                        }
+                    }
+                    "tray_toggle_close_to_tray" => {
+                        let tray_state = app.state::<TrayRuntimeState>();
+                        let next = !tray_state.close_to_tray.load(Ordering::Relaxed);
+                        tray_state.close_to_tray.store(next, Ordering::Relaxed);
+                        let _ = save_close_to_tray(app, next);
+                        if let Ok(guard) = tray_state.tray_toggle_item.lock() {
+                            if let Some(item) = guard.as_ref() {
+                                let _ = item.set_checked(next);
+                            }
+                        }
+                        let _ = app.emit("tray-settings-changed", next);
+                    }
+                    "tray_quit" => {
+                        app.exit(0);
+                    }
+                    _ => {}
+                });
+
+            if let Some(icon) = app.default_window_icon() {
+                tray_builder = tray_builder.icon(icon.clone());
+            }
+            let _tray = tray_builder.build(app)?;
+            Ok(())
+        })
+        .on_window_event(|window, event| {
+            if window.label() == "main" {
+                if let WindowEvent::CloseRequested { api, .. } = event {
+                    let tray_state = window.state::<TrayRuntimeState>();
+                    if tray_state.close_to_tray.load(Ordering::Relaxed) {
+                        api.prevent_close();
+                        let _ = window.hide();
+                        let _ = window.emit("window-hidden-to-tray", ());
+                    }
+                }
+            }
+        })
         .invoke_handler(tauri::generate_handler![
             select_project_directory,
             get_last_project_dir,
@@ -267,7 +425,10 @@ pub fn run() {
             init_agent_bridge,
             write_agent_bridge_state,
             poll_agent_bridge_inbox,
-            complete_agent_bridge_command
+            complete_agent_bridge_command,
+            get_close_to_tray,
+            set_close_to_tray,
+            quit_app
         ])
         .run(tauri::generate_context!())
         .expect("error while running 节点地图-KOKA application");

@@ -1,8 +1,10 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
+import { fsAdapter } from '../adapters/fsAdapter';
 
 export interface AppPreferences {
   strictRedlineDelete: boolean;
   agentBridgeEnabled: boolean;
+  closeToTray: boolean;
   sidebarLeftOpen: boolean;
   sidebarRightOpen: boolean;
   sidebarRightWidth: number;
@@ -13,9 +15,10 @@ const PREFS_STORAGE_KEY = 'koka_nodemap_prefs_v1';
 export const DEFAULT_APP_PREFERENCES: AppPreferences = {
   strictRedlineDelete: true,
   agentBridgeEnabled: true,
+  closeToTray: true,
   sidebarLeftOpen: true,
   sidebarRightOpen: true,
-  sidebarRightWidth: 360
+  sidebarRightWidth: 380
 };
 
 function readStoredPrefs(): AppPreferences {
@@ -35,6 +38,10 @@ function readStoredPrefs(): AppPreferences {
         typeof parsed.agentBridgeEnabled === 'boolean'
           ? parsed.agentBridgeEnabled
           : DEFAULT_APP_PREFERENCES.agentBridgeEnabled,
+      closeToTray:
+        typeof parsed.closeToTray === 'boolean'
+          ? parsed.closeToTray
+          : DEFAULT_APP_PREFERENCES.closeToTray,
       sidebarLeftOpen:
         typeof parsed.sidebarLeftOpen === 'boolean'
           ? parsed.sidebarLeftOpen
@@ -43,7 +50,7 @@ function readStoredPrefs(): AppPreferences {
         typeof parsed.sidebarRightOpen === 'boolean'
           ? parsed.sidebarRightOpen
           : DEFAULT_APP_PREFERENCES.sidebarRightOpen,
-      sidebarRightWidth: Math.min(960, Math.max(320, rawWidth))
+      sidebarRightWidth: Math.min(1800, Math.max(320, rawWidth))
     };
   } catch {
     return DEFAULT_APP_PREFERENCES;
@@ -52,6 +59,50 @@ function readStoredPrefs(): AppPreferences {
 
 export function useAppSettings() {
   const [prefs, setPrefs] = useState<AppPreferences>(readStoredPrefs);
+
+  useEffect(() => {
+    if (!fsAdapter.isDesktop()) return;
+    let disposed = false;
+    let unlisten: (() => void) | null = null;
+
+    void fsAdapter.getCloseToTray().then(enabled => {
+      if (disposed) return;
+      setPrefs(prev => {
+        if (prev.closeToTray === enabled) return prev;
+        const next = { ...prev, closeToTray: enabled };
+        try {
+          localStorage.setItem(PREFS_STORAGE_KEY, JSON.stringify(next));
+        } catch {
+          // Ignore storage errors
+        }
+        return next;
+      });
+    });
+
+    void fsAdapter
+      .listenDesktopEvent<boolean>('tray-settings-changed', enabled => {
+        if (disposed || typeof enabled !== 'boolean') return;
+        setPrefs(prev => {
+          if (prev.closeToTray === enabled) return prev;
+          const next = { ...prev, closeToTray: enabled };
+          try {
+            localStorage.setItem(PREFS_STORAGE_KEY, JSON.stringify(next));
+          } catch {
+            // Ignore storage errors
+          }
+          return next;
+        });
+      })
+      .then(fn => {
+        if (disposed) fn();
+        else unlisten = fn;
+      });
+
+    return () => {
+      disposed = true;
+      if (unlisten) unlisten();
+    };
+  }, []);
 
   const updatePrefs = useCallback((patch: Partial<AppPreferences>) => {
     setPrefs(prev => {
@@ -63,6 +114,9 @@ export function useAppSettings() {
       }
       return next;
     });
+    if (typeof patch.closeToTray === 'boolean' && fsAdapter.isDesktop()) {
+      void fsAdapter.setCloseToTray(patch.closeToTray);
+    }
   }, []);
 
   return { prefs, updatePrefs };

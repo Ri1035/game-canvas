@@ -5,6 +5,8 @@ import {
   Copy,
   History,
   Lock,
+  Minimize2,
+  Power,
   Settings,
   ShieldAlert,
   SlidersHorizontal,
@@ -36,6 +38,7 @@ interface SettingsModalProps {
   onOpenAiSettings: () => void;
   onOpenSnapshots: () => void;
   onReinitBridge: () => void;
+  onQuitApp?: () => void;
   onNotify: (msg: string) => void;
   onClose: () => void;
 }
@@ -66,6 +69,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   onOpenAiSettings,
   onOpenSnapshots,
   onReinitBridge,
+  onQuitApp,
   onNotify,
   onClose
 }) => {
@@ -160,6 +164,45 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           <div className="flex-1 overflow-y-auto p-5 space-y-4 text-xs">
             {tab === 'general' && (
               <>
+                <div className="flex items-center justify-between gap-4 p-3 rounded-xl border border-slate-200 dark:border-slate-800">
+                  <div>
+                    <div className="font-semibold flex items-center gap-1.5">
+                      <Minimize2 className="w-3.5 h-3.5 text-indigo-400" />
+                      关闭窗口时最小化到系统托盘（默认开启）
+                    </div>
+                    <div className="text-[11px] text-slate-400 mt-0.5">
+                      点右上角关闭键时隐藏到任务栏托盘后台运行，点击托盘图标或再次打开应用即可瞬间唤出；右键托盘图标可选择「完全退出」。
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const next = !prefs.closeToTray;
+                        onUpdatePrefs({ closeToTray: next });
+                        onNotify(next ? '已开启：关闭窗口时隐藏到系统托盘运行' : '已关闭：关闭窗口时将直接退出程序');
+                      }}
+                      className={`px-3 py-1 rounded-full text-[11px] font-semibold shrink-0 transition-colors ${
+                        prefs.closeToTray
+                          ? 'bg-indigo-600 text-white'
+                          : 'bg-slate-200 dark:bg-slate-700 text-slate-600 dark:text-slate-300'
+                      }`}
+                    >
+                      {prefs.closeToTray ? '已开启' : '已关闭'}
+                    </button>
+                    {onQuitApp && (
+                      <button
+                        type="button"
+                        onClick={onQuitApp}
+                        className="px-2.5 py-1 rounded-full border border-red-500/40 bg-red-500/10 hover:bg-red-500/20 text-red-500 dark:text-red-400 text-[11px] font-semibold flex items-center gap-1 shrink-0"
+                        title="立刻结束后台驻留并退出程序"
+                      >
+                        <Power className="w-3 h-3" /> 完全退出
+                      </button>
+                    )}
+                  </div>
+                </div>
+
                 <div className="flex items-center justify-between gap-4 p-3 rounded-xl border border-slate-200 dark:border-slate-800">
                   <div>
                     <div className="font-semibold flex items-center gap-1.5">
