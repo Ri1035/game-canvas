@@ -12,7 +12,9 @@ import {
 import '@xyflow/react/dist/style.css';
 import {
   ChevronsLeftRight,
+  EyeOff,
   GripVertical,
+  Map as MapIcon,
   Maximize2,
   Minimize2,
   PanelLeftOpen,
@@ -23,6 +25,7 @@ import {
   X
 } from 'lucide-react';
 import { CanvasNode, CanvasNodeContext } from './components/CanvasNode';
+import { CanvasGroupNode } from './components/CanvasGroupNode';
 import { SidebarTree } from './components/SidebarTree';
 import { InspectorPanel } from './components/InspectorPanel';
 import { AssistantPanel } from './components/AssistantPanel';
@@ -34,9 +37,13 @@ import { GlobalTableView } from './components/GlobalTableView';
 import { TableModal } from './components/TableModal';
 import { MarkdownModal } from './components/MarkdownModal';
 import {
+  CommandPaletteModal,
+  type PaletteCommandItem,
+  type PaletteNodeItem
+} from './components/CommandPaletteModal';
+import {
   ExportPreviewModal,
   ImportMarkdownModal,
-  SearchModal,
   SnapshotsModal
 } from './components/CanvasModals';
 import {
@@ -55,6 +62,12 @@ import {
   type MarkdownImportPlan
 } from './utils/markdownImporter';
 import { computeTraceSets, findReferencingPortals, matchesPerspective, type PerspectiveFilter } from './utils/graphAnalysis';
+import {
+  findContainingGroup,
+  getNodeAbsolutePosition,
+  getNodeDimensions,
+  isGroupNode
+} from './utils/groupUtils';
 import { buildTaskPromptPackage, lintProject, type LintIssue, type TaskPromptMode } from './services/canvasAgent';
 import { AGENT_BRIDGE_PROTOCOL_MD } from './services/agentBridge';
 import { loadRecoveryDraft, useAutoSave } from './hooks/useAutoSave';
@@ -72,7 +85,8 @@ import { NODE_TEMPLATES } from './templates/starterTemplates';
 import { NODE_TYPE_META, type GameEdge, type MarkdownBlock, type SnapshotMeta, type TableBlock } from './types/schema';
 
 const nodeTypes: NodeTypes = {
-  gameNode: CanvasNode
+  gameNode: CanvasNode,
+  groupNode: CanvasGroupNode
 };
 
 const EMPTY_SET = new Set<string>();
@@ -104,6 +118,11 @@ const CanvasWorkspace: React.FC = () => {
     addNodeFromTemplate,
     addNodeAndConnect,
     addNodeWithBlock,
+    addGroupNode,
+    wrapNodesInGroup,
+    assignNodeToGroup,
+    ungroupNode,
+    fitGroupToChildren,
     updateNodeMeta,
     updateEdge,
     deleteNode,
@@ -133,6 +152,8 @@ const CanvasWorkspace: React.FC = () => {
   const [viewportWidth, setViewportWidth] = useState<number>(() =>
     typeof window !== 'undefined' ? window.innerWidth : 1440
   );
+  const [canvasSize, setCanvasSize] = useState<{ width: number; height: number }>({ width: 900, height: 700 });
+  const [miniMapNarrowOverride, setMiniMapNarrowOverride] = useState(false);
   const [viewMode, setViewMode] = useState<'canvas' | 'table'>('canvas');
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
@@ -436,11 +457,12 @@ const CanvasWorkspace: React.FC = () => {
         c => c.id === useProjectStore.getState().project.activeCanvasId
       );
       const node = active?.nodes.find(n => n.id === nodeId);
-      if (!node) return;
+      if (!active || !node) return;
       setSelectedNodeId(node.id);
-      const w = node.measured?.width ?? 320;
-      const h = node.measured?.height ?? 200;
-      setCenter(node.position.x + w / 2, node.position.y + h / 2, {
+      const nodeMap = new Map(active.nodes.map(n => [n.id, n]));
+      const abs = getNodeAbsolutePosition(node, nodeMap);
+      const { width: w, height: h } = getNodeDimensions(node);
+      setCenter(abs.x + w / 2, abs.y + h / 2, {
         zoom: Math.max(getZoom(), 0.9),
         duration: 420
       });
@@ -460,9 +482,10 @@ const CanvasWorkspace: React.FC = () => {
       setActiveCanvas(canvasId);
       setSelectedNodeId(nodeId);
       window.setTimeout(() => {
-        const w = targetNode.measured?.width ?? 320;
-        const h = targetNode.measured?.height ?? 200;
-        setCenter(targetNode.position.x + w / 2, targetNode.position.y + h / 2, {
+        const nodeMap = new Map(targetCanvas.nodes.map(n => [n.id, n]));
+        const abs = getNodeAbsolutePosition(targetNode, nodeMap);
+        const { width: w, height: h } = getNodeDimensions(targetNode);
+        setCenter(abs.x + w / 2, abs.y + h / 2, {
           zoom: Math.max(getZoom(), 0.9),
           duration: 420
         });
@@ -761,28 +784,35 @@ const CanvasWorkspace: React.FC = () => {
     onRedo: redo
   });
 
-  // Search results across all canvases
-  const searchResults = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
-    const list: { canvasId: string; canvasName: string; nodeId: string; shortId: string; title: string; x: number; y: number }[] = [];
+  // Nodes & groups indexed for the Ctrl+K command palette
+  const paletteNodes = useMemo<PaletteNodeItem[]>(() => {
+    const list: PaletteNodeItem[] = [];
     project.canvases.forEach(c => {
       c.nodes.forEach(n => {
         const hay = [
           n.data.shortId,
           n.data.title,
+          c.name,
+          isGroupNode(n) ? '分组 group' : '',
           ...n.data.blocks.map(b =>
             b.kind === 'markdown' ? b.content : b.kind === 'table' ? `${b.title} ${b.rows.flat().join(' ')}` : b.description
           )
         ]
           .join(' ')
           .toLowerCase();
-        if (!q || hay.includes(q)) {
-          list.push({ canvasId: c.id, canvasName: c.name, nodeId: n.id, shortId: n.data.shortId, title: n.data.title, x: n.position.x, y: n.position.y });
-        }
+        list.push({
+          canvasId: c.id,
+          canvasName: c.name,
+          nodeId: n.id,
+          shortId: n.data.shortId,
+          title: n.data.title,
+          isGroup: isGroupNode(n),
+          searchHaystack: hay
+        });
       });
     });
     return list;
-  }, [project.canvases, searchQuery]);
+  }, [project.canvases]);
 
   // Resolve active table block across any canvas
   const activeTableInfo = useMemo(() => {
@@ -880,6 +910,67 @@ const CanvasWorkspace: React.FC = () => {
     return () => window.removeEventListener('resize', onResize);
   }, []);
 
+  // Track real canvas pane size for responsive MiniMap auto-hide (works with wide drawer / split / narrow window)
+  useEffect(() => {
+    const el = canvasRef.current;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(entries => {
+      const rect = entries[0]?.contentRect;
+      if (!rect) return;
+      const w = Math.round(rect.width);
+      const h = Math.round(rect.height);
+      setCanvasSize(prev => (prev.width === w && prev.height === h ? prev : { width: w, height: h }));
+    });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [viewMode]);
+
+  const isCanvasNarrowForMiniMap =
+    canvasSize.width > 0 && (canvasSize.width < 580 || canvasSize.height < 380);
+
+  useEffect(() => {
+    if (!isCanvasNarrowForMiniMap && miniMapNarrowOverride) {
+      setMiniMapNarrowOverride(false);
+    }
+  }, [isCanvasNarrowForMiniMap, miniMapNarrowOverride]);
+
+  const miniMapVisible = isCanvasNarrowForMiniMap ? miniMapNarrowOverride : prefs.showMiniMap;
+
+  const handleToggleMiniMap = useCallback(() => {
+    if (isCanvasNarrowForMiniMap) {
+      setMiniMapNarrowOverride(prev => !prev);
+    } else {
+      updatePrefs({ showMiniMap: !prefs.showMiniMap });
+    }
+  }, [isCanvasNarrowForMiniMap, prefs.showMiniMap, updatePrefs]);
+
+  const handleNodeDragStop = useCallback(
+    (_event: unknown, draggedNode: { id: string; parentId?: string }) => {
+      const state = useProjectStore.getState();
+      const active = state.project.canvases.find(c => c.id === state.project.activeCanvasId);
+      if (!active) return;
+      const hasGroups = active.nodes.some(isGroupNode);
+      if (!hasGroups) return;
+      const latestNode = active.nodes.find(n => n.id === draggedNode.id);
+      if (!latestNode || isGroupNode(latestNode)) return;
+
+      const hitGroup = findContainingGroup(active.nodes, latestNode.id);
+      const nextGroupId = hitGroup?.id ?? null;
+      const currentGroupId = latestNode.parentId ?? null;
+      if (nextGroupId !== currentGroupId) {
+        const changed = assignNodeToGroup(latestNode.id, nextGroupId);
+        if (changed) {
+          showToast(
+            hitGroup
+              ? `已将 ${latestNode.data.shortId} 移入分组「${hitGroup.data.title}」（可 Ctrl+Z 撤销）`
+              : `已将 ${latestNode.data.shortId} 移出分组（可 Ctrl+Z 撤销）`
+          );
+        }
+      }
+    },
+    [assignNodeToGroup, showToast]
+  );
+
   const handleToggleRightWidth = useCallback(() => {
     const nextWidth =
       rightDrawerMode === 'standard'
@@ -932,6 +1023,219 @@ const CanvasWorkspace: React.FC = () => {
       setFocusedBlockId(blockId);
     },
     [prefs.sidebarRightOpen, prefs.sidebarRightWidth, setSelectedNodeId, updatePrefs, wideRightWidth]
+  );
+
+  const paletteCommands = useMemo<PaletteCommandItem[]>(
+    () => [
+      {
+        id: 'cmd_add_group',
+        label: '新建画布分组框',
+        description: '在当前画布添加分组容器，支持拖入/出组',
+        category: '画布',
+        keywords: ['group', 'fenzu', '分组', '框'],
+        run: () => {
+          setViewMode('canvas');
+          const grp = addGroupNode();
+          showToast(`已新建分组框 ${grp.data.shortId}（可将节点拖入自动归组）`);
+        }
+      },
+      {
+        id: 'cmd_add_canvas',
+        label: '新建独立画布',
+        description: '在左侧目录树新增一张空白画布',
+        category: '画布',
+        keywords: ['canvas', 'new', '新建', '画布'],
+        run: () => {
+          setViewMode('canvas');
+          addCanvas();
+        }
+      },
+      {
+        id: 'cmd_auto_layout',
+        label: '一键自动整理排版 (Dagre)',
+        description: '按拓扑层级重新排布当前画布并适配分组框',
+        category: '画布',
+        keywords: ['layout', 'dagre', '排版', '整理'],
+        run: handleAutoLayout
+      },
+      {
+        id: 'cmd_fit_view',
+        label: '适应画布全览 (Fit View)',
+        description: '自动居中缩放展示当前画布全部节点',
+        category: '画布',
+        keywords: ['fit', 'zoom', '居中', '全览'],
+        run: () => {
+          setViewMode('canvas');
+          fitView({ padding: 0.16, duration: 280 });
+        }
+      },
+      {
+        id: 'cmd_toggle_minimap',
+        label: miniMapVisible ? '隐藏右下角小地图' : '显示右下角小地图',
+        description: isCanvasNarrowForMiniMap ? '当前画布较窄（支持临时展开/隐藏）' : '切换右下角画布缩略图',
+        category: '视图',
+        keywords: ['minimap', 'map', '小地图', '隐藏'],
+        run: handleToggleMiniMap
+      },
+      {
+        id: 'cmd_switch_view_mode',
+        label: viewMode === 'canvas' ? '切换到全局总表视图' : '切换回节点画布视图',
+        description: '跨画布集中筛选、排序与批量改状态',
+        category: '视图',
+        keywords: ['table', 'canvas', '总表', '画布'],
+        run: () => setViewMode(prev => (prev === 'canvas' ? 'table' : 'canvas'))
+      },
+      {
+        id: 'cmd_toggle_right_width',
+        label: '切换右侧写作栏宽度（标准 / 宽栏 / 放大）',
+        description: '边看画布边舒展写作，不遮挡画布',
+        category: '视图',
+        keywords: ['width', 'drawer', '拉宽', '放大', '侧栏'],
+        run: () => {
+          if (!prefs.sidebarRightOpen) updatePrefs({ sidebarRightOpen: true });
+          handleToggleRightWidth();
+        }
+      },
+      {
+        id: 'cmd_toggle_left_sidebar',
+        label: prefs.sidebarLeftOpen ? '收起左侧目录栏' : '展开左侧目录栏',
+        category: '视图',
+        shortcut: 'Ctrl+B',
+        keywords: ['sidebar', 'left', '左栏', '目录'],
+        run: handleToggleLeftSidebar
+      },
+      {
+        id: 'cmd_toggle_right_sidebar',
+        label: prefs.sidebarRightOpen ? '收起右侧属性栏' : '展开右侧属性栏',
+        category: '视图',
+        shortcut: 'Ctrl+\\',
+        keywords: ['sidebar', 'right', '右栏', '属性'],
+        run: handleToggleRightSidebar
+      },
+      {
+        id: 'cmd_export_md',
+        label: '导出 Markdown 规格包 (INDEX / CHANGES)',
+        description: '输出拓扑图、锚点文档与增量变更单',
+        category: '同步',
+        keywords: ['export', 'markdown', '导出', 'md'],
+        run: () => void handleExportMarkdown()
+      },
+      {
+        id: 'cmd_import_md',
+        label: '从 Markdown 反向同步导入',
+        description: '按锚点更新或按二级标题拆卡导入',
+        category: '同步',
+        keywords: ['import', 'markdown', '导入', 'md'],
+        run: handleOpenImportModal
+      },
+      {
+        id: 'cmd_save',
+        label: '立即保存项目',
+        category: '文件',
+        shortcut: 'Ctrl+S',
+        keywords: ['save', '保存'],
+        run: () => void handleSaveProject()
+      },
+      {
+        id: 'cmd_snapshots',
+        label: '打开版本快照管理 (.snapshots)',
+        category: '文件',
+        keywords: ['snapshot', 'backup', '快照', '回滚'],
+        run: handleOpenSnapshots
+      },
+      {
+        id: 'cmd_toggle_walkthrough',
+        label: walkthroughHistory.length > 0 ? '退出流程步进推演' : '启动流程步进推演 (Walkthrough)',
+        category: '审阅',
+        keywords: ['walkthrough', 'play', '推演', '流程'],
+        run: handleToggleWalkthrough
+      },
+      {
+        id: 'cmd_toggle_split',
+        label: splitOpen ? '关闭双画布对比分屏' : '开启双画布对比分屏',
+        category: '审阅',
+        keywords: ['split', '分屏', '对比'],
+        run: () => {
+          if (project.canvases.length <= 1) {
+            showToast('至少需要 2 张画布才能开启分屏对照');
+            return;
+          }
+          setViewMode('canvas');
+          setSplitOpen(prev => !prev);
+        }
+      },
+      {
+        id: 'cmd_perspective_all',
+        label: '审阅视角：显示全部节点',
+        category: '审阅',
+        keywords: ['perspective', 'all', '视角', '全部'],
+        run: () => setPerspective('all')
+      },
+      {
+        id: 'cmd_perspective_flow',
+        label: '审阅视角：仅突出核心流程',
+        category: '审阅',
+        keywords: ['perspective', 'flow', '视角', '流程'],
+        run: () => setPerspective('flow')
+      },
+      {
+        id: 'cmd_perspective_data',
+        label: '审阅视角：仅突出数值表',
+        category: '审阅',
+        keywords: ['perspective', 'data', '视角', '数值'],
+        run: () => setPerspective('data')
+      },
+      {
+        id: 'cmd_toggle_theme',
+        label: theme === 'dark' ? '切换为浅色主题' : '切换为暗黑主题',
+        category: '外观',
+        keywords: ['theme', 'dark', 'light', '主题', '暗黑', '浅色'],
+        run: () => useProjectStore.getState().setTheme(theme === 'dark' ? 'light' : 'dark')
+      },
+      {
+        id: 'cmd_open_settings',
+        label: '打开全局设置（托盘 / 保护 / Agent 信箱）',
+        category: '设置',
+        keywords: ['settings', 'tray', '设置', '托盘'],
+        run: () => {
+          setSettingsInitialTab('general');
+          setSettingsOpen(true);
+        }
+      },
+      {
+        id: 'cmd_open_ai_settings',
+        label: '打开模型服务配置',
+        category: '设置',
+        keywords: ['ai', 'model', '模型', '配置'],
+        run: () => setAiSettingsOpen(true)
+      }
+    ],
+    [
+      addCanvas,
+      addGroupNode,
+      fitView,
+      handleAutoLayout,
+      handleExportMarkdown,
+      handleOpenImportModal,
+      handleOpenSnapshots,
+      handleSaveProject,
+      handleToggleLeftSidebar,
+      handleToggleMiniMap,
+      handleToggleRightSidebar,
+      handleToggleRightWidth,
+      handleToggleWalkthrough,
+      isCanvasNarrowForMiniMap,
+      miniMapVisible,
+      prefs.sidebarLeftOpen,
+      prefs.sidebarRightOpen,
+      project.canvases.length,
+      showToast,
+      splitOpen,
+      theme,
+      updatePrefs,
+      viewMode,
+      walkthroughHistory.length
+    ]
   );
 
   useEffect(() => {
@@ -1032,6 +1336,7 @@ const CanvasWorkspace: React.FC = () => {
                   onConnect={handleConnect}
                   onConnectStart={handleConnectStart}
                   onConnectEnd={handleConnectEnd}
+                  onNodeDragStop={handleNodeDragStop}
                   onNodeClick={(_e, node) => {
                     setQuickAddMenu(null);
                     setContextMenu(null);
@@ -1091,15 +1396,49 @@ const CanvasWorkspace: React.FC = () => {
                 >
                   <Background gap={20} size={1} />
                   <Controls />
-                  <MiniMap
-                    pannable
-                    zoomable
-                    nodeColor={n => {
-                      const cat = (n.data as { category?: keyof typeof NODE_TYPE_META })?.category;
-                      return cat ? NODE_TYPE_META[cat]?.color ?? '#6366f1' : '#6366f1';
-                    }}
-                  />
+                  {miniMapVisible && (
+                    <MiniMap
+                      pannable
+                      zoomable
+                      style={{ width: 176, height: 118 }}
+                      nodeColor={n => {
+                        const nd = n.data as { category?: keyof typeof NODE_TYPE_META; isGroup?: boolean; groupColor?: string };
+                        if (nd?.isGroup) return nd.groupColor ?? '#6366f1';
+                        const cat = nd?.category;
+                        return cat ? NODE_TYPE_META[cat]?.color ?? '#6366f1' : '#6366f1';
+                      }}
+                    />
+                  )}
                 </ReactFlow>
+
+                {/* Responsive MiniMap toggle control (auto-hides on narrow canvas, manual toggle anytime) */}
+                {miniMapVisible ? (
+                  <button
+                    type="button"
+                    onClick={handleToggleMiniMap}
+                    aria-label="隐藏小地图"
+                    title="隐藏右下角小地图"
+                    className="absolute bottom-[136px] right-[15px] z-20 px-2 py-0.5 rounded-md bg-white/90 dark:bg-[#161b22]/90 hover:bg-slate-100 dark:hover:bg-slate-800 border border-slate-300 dark:border-slate-700 text-[10px] text-slate-500 dark:text-slate-300 shadow flex items-center gap-1 backdrop-blur"
+                  >
+                    <EyeOff className="w-3 h-3" />
+                    <span>隐藏小地图</span>
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={handleToggleMiniMap}
+                    aria-label="展开小地图"
+                    title={
+                      isCanvasNarrowForMiniMap
+                        ? '画布空间较窄已自动隐藏小地图（点击可临时展开）'
+                        : '展开右下角小地图'
+                    }
+                    className="absolute bottom-3 right-3 z-20 px-2.5 py-1.5 rounded-xl bg-white/90 dark:bg-[#161b22]/90 hover:border-indigo-500/60 border border-slate-300 dark:border-slate-700 text-[11px] text-slate-600 dark:text-slate-300 shadow-lg flex items-center gap-1.5 backdrop-blur transition-colors"
+                  >
+                    <MapIcon className="w-3.5 h-3.5 text-indigo-500 dark:text-indigo-400 shrink-0" />
+                    <span>{isCanvasNarrowForMiniMap ? '小地图(已适配隐藏)' : '小地图'}</span>
+                  </button>
+                )}
 
                 {walkthroughHistory.length === 0 && (
                   <PinnedCardsOverlay
@@ -1361,6 +1700,28 @@ const CanvasWorkspace: React.FC = () => {
               const snapped = { x: Math.round(pos.x / 16) * 16, y: Math.round(pos.y / 16) * 16 };
               addNodeFromTemplate(tplId, snapped);
             }}
+            onAddGroup={pos => {
+              const snapped = { x: Math.round(pos.x / 16) * 16, y: Math.round(pos.y / 16) * 16 };
+              const grp = addGroupNode(snapped);
+              showToast(`已新建分组框 ${grp.data.shortId}（拖入节点即可归组）`);
+            }}
+            onWrapInGroup={nodeId => {
+              const grp = wrapNodesInGroup([nodeId]);
+              if (grp) showToast(`已套入分组框「${grp.data.title}」（可 Ctrl+Z 撤销）`);
+            }}
+            onDetachFromGroup={nodeId => {
+              if (assignNodeToGroup(nodeId, null)) {
+                showToast('已将节点移出分组（可 Ctrl+Z 撤销）');
+              }
+            }}
+            onFitGroup={groupId => {
+              fitGroupToChildren(groupId);
+              showToast('已自适应收紧分组边框（可 Ctrl+Z 撤销）');
+            }}
+            onUngroup={groupId => {
+              ungroupNode(groupId);
+              showToast('已解散分组框并保留全部节点（可 Ctrl+Z 撤销）');
+            }}
             onAutoLayout={handleAutoLayout}
             onFitView={() => fitView({ padding: 0.16, duration: 260 })}
             onAddCanvas={() => addCanvas()}
@@ -1470,15 +1831,20 @@ const CanvasWorkspace: React.FC = () => {
         )}
 
         {searchOpen && (
-          <SearchModal
+          <CommandPaletteModal
             query={searchQuery}
-            results={searchResults}
+            commands={paletteCommands}
+            nodes={paletteNodes}
             onChangeQuery={setSearchQuery}
-            onSelect={item => {
+            onSelectNode={item => {
               setSearchOpen(false);
+              setSearchQuery('');
               jumpToCanvasNode(item.canvasId, item.nodeId);
             }}
-            onClose={() => setSearchOpen(false)}
+            onClose={() => {
+              setSearchOpen(false);
+              setSearchQuery('');
+            }}
           />
         )}
 

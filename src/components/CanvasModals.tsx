@@ -1,78 +1,8 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Check, Copy, History, Search, Upload, X } from 'lucide-react';
+import { Check, Copy, History, Upload, X } from 'lucide-react';
 import type { SnapshotMeta } from '../types/schema';
 import type { MarkdownImportPlan } from '../utils/markdownImporter';
 import { estimatePromptTokens } from '../services/projectLinter';
-
-interface SearchResultItem {
-  canvasId: string;
-  canvasName: string;
-  nodeId: string;
-  shortId: string;
-  title: string;
-  x: number;
-  y: number;
-}
-
-interface SearchModalProps {
-  query: string;
-  results: SearchResultItem[];
-  onChangeQuery: (val: string) => void;
-  onSelect: (item: SearchResultItem) => void;
-  onClose: () => void;
-}
-
-export const SearchModal: React.FC<SearchModalProps> = ({
-  query,
-  results,
-  onChangeQuery,
-  onSelect,
-  onClose
-}) => (
-  <div
-    className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-start justify-center pt-20 p-4"
-    onClick={onClose}
-  >
-    <div
-      className="w-full max-w-lg rounded-2xl bg-white dark:bg-[#161b22] border border-slate-300 dark:border-slate-700 shadow-2xl overflow-hidden"
-      onClick={e => e.stopPropagation()}
-    >
-      <div className="flex items-center gap-2 px-4 py-3 border-b border-slate-200 dark:border-slate-800">
-        <Search className="w-4 h-4 text-indigo-400" />
-        <input
-          autoFocus
-          type="text"
-          value={query}
-          onChange={e => onChangeQuery(e.target.value)}
-          placeholder="搜索节点 ID、标题、正文或表格内容..."
-          className="flex-1 bg-transparent text-sm focus:outline-none"
-        />
-        <button type="button" onClick={onClose} className="text-slate-400 hover:text-slate-200">
-          <X className="w-4 h-4" />
-        </button>
-      </div>
-      <div className="max-h-80 overflow-y-auto p-2 space-y-1">
-        {results.length === 0 && (
-          <div className="text-center text-xs text-slate-400 py-6">未找到匹配的节点</div>
-        )}
-        {results.map(item => (
-          <button
-            key={`${item.canvasId}_${item.nodeId}`}
-            type="button"
-            onClick={() => onSelect(item)}
-            className="w-full px-3 py-2 rounded-lg hover:bg-indigo-500/15 text-left flex items-center justify-between gap-2"
-          >
-            <div className="min-w-0">
-              <span className="text-xs font-mono font-bold text-indigo-400 mr-2">{item.shortId}</span>
-              <span className="text-xs font-medium">{item.title}</span>
-            </div>
-            <span className="text-[10px] text-slate-400 shrink-0">{item.canvasName}</span>
-          </button>
-        ))}
-      </div>
-    </div>
-  </div>
-);
 
 interface SnapshotsModalProps {
   isReady: boolean;

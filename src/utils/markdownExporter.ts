@@ -6,6 +6,7 @@ import {
   type GameNode,
   type ProjectData
 } from '../types/schema';
+import { isGroupNode } from './groupUtils';
 
 function simpleHash(str: string): string {
   let h = 2166136261;
@@ -113,6 +114,9 @@ function buildNodeMarkdown(
     ].join('\n');
   }
 
+  const parentGroup = node.parentId ? nodeMap.get(node.parentId) : undefined;
+  const groupName = parentGroup && isGroupNode(parentGroup) ? parentGroup.data.title : null;
+
   const lines: string[] = [
     `<!-- node:${shortId} -->`,
     `## [${shortId}] ${title}`,
@@ -120,6 +124,7 @@ function buildNodeMarkdown(
     `- **ID**: \`${shortId}\``,
     `- **Type**: ${typeLabel}`,
     `- **Status**: ${statusLabel}`,
+    ...(groupName ? [`- **Group**: ${groupName}`] : []),
     ...(node.data.locked ? [`- **Locked**: true (红线规格，禁止私自降级)`] : []),
     `- **Canvas**: ${canvas.name}`,
     `- **Inputs**: ${incoming.length ? incoming.join(' ; ') : 'None'}`,
@@ -166,6 +171,7 @@ export function computeProjectDelta(project: ProjectData): ProjectDeltaSummary {
   project.canvases.forEach(canvas => {
     const nodeMap = new Map<string, GameNode>(canvas.nodes.map(n => [n.id, n]));
     canvas.nodes.forEach(node => {
+      if (isGroupNode(node)) return;
       const md = buildNodeMarkdown(node, canvas, nodeMap, project.canvases);
       currentHashes.set(node.data.shortId, simpleHash(md));
     });
@@ -218,13 +224,15 @@ export function buildAgentExportPackage(project: ProjectData): AgentExportResult
 
   project.canvases.forEach(canvas => {
     const fileName = makeUniqueFileName(canvas.name, usedFileNames);
-    indexLines.push(`- \`${fileName}\` — ${canvas.name}（${canvas.nodes.length} 个节点，${canvas.edges.length} 条连线）`);
+    const contentNodes = canvas.nodes.filter(n => !isGroupNode(n));
+    const groupNodes = canvas.nodes.filter(isGroupNode);
+    indexLines.push(`- \`${fileName}\` — ${canvas.name}（${contentNodes.length} 个节点，${canvas.edges.length} 条连线）`);
 
     const nodeMap = new Map<string, GameNode>(canvas.nodes.map(n => [n.id, n]));
     const mermaidIdMap = new Map<string, string>();
     const usedMermaidIds = new Set<string>();
 
-    canvas.nodes.forEach(n => {
+    contentNodes.forEach(n => {
       let mid = toMermaidId(n.data.shortId, n.id);
       let suffix = 2;
       while (usedMermaidIds.has(mid)) {
@@ -236,14 +244,28 @@ export function buildAgentExportPackage(project: ProjectData): AgentExportResult
     });
 
     const mermaidLines: string[] = ['```mermaid', 'flowchart LR'];
-    canvas.nodes.forEach(n => {
+    const renderedInGroup = new Set<string>();
+    groupNodes.forEach(grp => {
+      const members = contentNodes.filter(n => n.parentId === grp.id);
+      if (members.length === 0) return;
+      const gid = toMermaidId(grp.data.shortId, grp.id);
+      mermaidLines.push(`  subgraph ${gid}["${escapeMermaid(grp.data.title)}"]`);
+      members.forEach(n => {
+        renderedInGroup.add(n.id);
+        const mid = mermaidIdMap.get(n.id) ?? n.id;
+        mermaidLines.push(`    ${mid}["${escapeMermaid(`${n.data.shortId}: ${n.data.title}`)}"]`);
+      });
+      mermaidLines.push('  end');
+    });
+    contentNodes.forEach(n => {
+      if (renderedInGroup.has(n.id)) return;
       const mid = mermaidIdMap.get(n.id) ?? n.id;
       mermaidLines.push(`  ${mid}["${escapeMermaid(`${n.data.shortId}: ${n.data.title}`)}"]`);
     });
     canvas.edges.forEach(e => {
       const s = nodeMap.get(e.source);
       const t = nodeMap.get(e.target);
-      if (!s || !t) return;
+      if (!s || !t || isGroupNode(s) || isGroupNode(t)) return;
       const sm = mermaidIdMap.get(s.id) ?? s.id;
       const tm = mermaidIdMap.get(t.id) ?? t.id;
       const arrow = e.data?.dashed ? '-.->' : '-->';
@@ -261,7 +283,7 @@ export function buildAgentExportPackage(project: ProjectData): AgentExportResult
       ''
     ];
 
-    canvas.nodes.forEach(node => {
+    contentNodes.forEach(node => {
       const md = buildNodeMarkdown(node, canvas, nodeMap, project.canvases);
       canvasSections.push(md, '');
       newSnapshot[node.data.shortId] = {

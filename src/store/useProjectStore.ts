@@ -22,6 +22,21 @@ import {
 } from '../types/schema';
 import { createStarterProject, NODE_TEMPLATES, type ProjectTemplateId } from '../templates/starterTemplates';
 import { getLayoutedNodes } from '../utils/autoLayout';
+import {
+  assignNodeToGroup as assignNodeToGroupUtil,
+  DEFAULT_GROUP_HEIGHT,
+  DEFAULT_GROUP_WIDTH,
+  fitGroupBoundsToChildren,
+  getNodeAbsolutePosition,
+  getNodeDimensions,
+  GROUP_COLOR_PRESETS,
+  GROUP_HEADER_HEIGHT,
+  GROUP_PADDING_BOTTOM,
+  GROUP_PADDING_X,
+  isGroupNode,
+  sortNodesParentsFirst,
+  ungroupAndRemoveGroup
+} from '../utils/groupUtils';
 import { buildCustomTemplateFromNode } from '../services/templateStore';
 import { deepClone } from '../utils/clone';
 import { fsAdapter } from '../adapters/fsAdapter';
@@ -38,6 +53,17 @@ function nextShortId(project: ProjectData, category: NodeCategory): string {
     });
   });
   return `${prefix}-${String(maxNum + 1).padStart(2, '0')}`;
+}
+
+function nextGroupShortId(project: ProjectData): string {
+  let maxNum = 0;
+  project.canvases.forEach(c => {
+    c.nodes.forEach(n => {
+      const m = n.data.shortId.match(/^GRP-(\d+)$/);
+      if (m) maxNum = Math.max(maxNum, parseInt(m[1], 10));
+    });
+  });
+  return `GRP-${String(maxNum + 1).padStart(2, '0')}`;
 }
 
 function buildDefaultEdge(connection: Connection, templateId?: string): GameEdge {
@@ -114,15 +140,20 @@ interface ProjectStore {
   ) => GameNode;
   updateNodeMeta: (
     nodeId: string,
-    patch: Partial<{ title: string; category: NodeCategory; status: DevStatus; shortId: string; locked: boolean }>
+    patch: Partial<{ title: string; category: NodeCategory; status: DevStatus; shortId: string; locked: boolean; groupColor: string }>
   ) => void;
   updateNodeInCanvas: (
     canvasId: string,
     nodeId: string,
-    patch: Partial<{ title: string; category: NodeCategory; status: DevStatus; shortId: string; locked: boolean }>
+    patch: Partial<{ title: string; category: NodeCategory; status: DevStatus; shortId: string; locked: boolean; groupColor: string }>
   ) => void;
   batchUpdateNodeStatus: (targets: { canvasId: string; nodeId: string }[], status: DevStatus) => void;
   createPortalNode: (sourceCanvasId: string, sourceNodeId: string, targetCanvasId: string) => GameNode | null;
+  addGroupNode: (position?: { x: number; y: number }, title?: string, color?: string) => GameNode;
+  wrapNodesInGroup: (nodeIds: string[], title?: string, color?: string) => GameNode | null;
+  assignNodeToGroup: (nodeId: string, targetGroupId: string | null) => boolean;
+  ungroupNode: (groupId: string) => void;
+  fitGroupToChildren: (groupId: string) => void;
   deleteNode: (nodeId: string) => void;
   resizeNode: (
     nodeId: string,
@@ -173,7 +204,13 @@ export const useProjectStore = create<ProjectStore>((set, get) => ({
 
   loadProjectData: (data, dir) =>
     set({
-      project: data,
+      project: {
+        ...data,
+        canvases: data.canvases.map(c => ({
+          ...c,
+          nodes: sortNodesParentsFirst(c.nodes)
+        }))
+      },
       projectDir: dir !== undefined ? dir : get().projectDir,
       selectedNodeId: null,
       selectedEdgeId: null,
@@ -662,20 +699,231 @@ export const useProjectStore = create<ProjectStore>((set, get) => ({
     return portalNode;
   },
 
+  addGroupNode: (position, title, color) => {
+    const s = get();
+    s.pushHistory();
+    const shortId = nextGroupShortId(s.project);
+    const activeCanvas = s.project.canvases.find(c => c.id === s.project.activeCanvasId);
+    const groupCount = (activeCanvas?.nodes ?? []).filter(isGroupNode).length;
+    const pickedColor = color || GROUP_COLOR_PRESETS[groupCount % GROUP_COLOR_PRESETS.length].color;
+    const offset = groupCount * 32;
+    const now = new Date().toISOString();
+
+    const groupNode: GameNode = {
+      id: `grp_${uid()}`,
+      type: 'groupNode',
+      position: position ?? { x: 80 + offset, y: 80 + offset },
+      style: { width: DEFAULT_GROUP_WIDTH, height: DEFAULT_GROUP_HEIGHT },
+      width: DEFAULT_GROUP_WIDTH,
+      height: DEFAULT_GROUP_HEIGHT,
+      zIndex: -1,
+      data: {
+        shortId,
+        title: title?.trim() || `功能分组 ${groupCount + 1}`,
+        category: 'note',
+        status: 'draft',
+        blocks: [],
+        ports: [],
+        isGroup: true,
+        groupColor: pickedColor,
+        updatedAt: now
+      }
+    };
+
+    set(state => ({
+      project: {
+        ...state.project,
+        canvases: state.project.canvases.map(c =>
+          c.id === state.project.activeCanvasId
+            ? { ...c, nodes: sortNodesParentsFirst([groupNode, ...c.nodes]) }
+            : c
+        ),
+        updatedAt: now
+      },
+      selectedNodeId: groupNode.id,
+      dirty: true
+    }));
+
+    return groupNode;
+  },
+
+  wrapNodesInGroup: (nodeIds, title, color) => {
+    const s = get();
+    const activeCanvas = s.project.canvases.find(c => c.id === s.project.activeCanvasId);
+    if (!activeCanvas) return null;
+
+    const nodeMap = new Map(activeCanvas.nodes.map(n => [n.id, n]));
+    const targets = nodeIds
+      .map(id => nodeMap.get(id))
+      .filter((n): n is GameNode => Boolean(n && !isGroupNode(n)));
+    if (targets.length === 0) return null;
+
+    s.pushHistory();
+    let minX = Infinity;
+    let minY = Infinity;
+    let maxX = -Infinity;
+    let maxY = -Infinity;
+    const absById = new Map<string, { x: number; y: number }>();
+
+    for (const target of targets) {
+      const abs = getNodeAbsolutePosition(target, nodeMap);
+      const dim = getNodeDimensions(target);
+      absById.set(target.id, abs);
+      minX = Math.min(minX, abs.x);
+      minY = Math.min(minY, abs.y);
+      maxX = Math.max(maxX, abs.x + dim.width);
+      maxY = Math.max(maxY, abs.y + dim.height);
+    }
+
+    const groupX = Math.round(minX - GROUP_PADDING_X);
+    const groupY = Math.round(minY - GROUP_HEADER_HEIGHT - 16);
+    const groupW = Math.max(320, Math.round(maxX - minX + GROUP_PADDING_X * 2));
+    const groupH = Math.max(220, Math.round(maxY - minY + GROUP_HEADER_HEIGHT + 16 + GROUP_PADDING_BOTTOM));
+
+    const shortId = nextGroupShortId(s.project);
+    const groupCount = activeCanvas.nodes.filter(isGroupNode).length;
+    const pickedColor = color || GROUP_COLOR_PRESETS[groupCount % GROUP_COLOR_PRESETS.length].color;
+    const now = new Date().toISOString();
+
+    const groupNode: GameNode = {
+      id: `grp_${uid()}`,
+      type: 'groupNode',
+      position: { x: groupX, y: groupY },
+      style: { width: groupW, height: groupH },
+      width: groupW,
+      height: groupH,
+      zIndex: -1,
+      data: {
+        shortId,
+        title: title?.trim() || (targets.length === 1 ? `${targets[0].data.title} 分组` : `系统分组 ${groupCount + 1}`),
+        category: 'note',
+        status: 'draft',
+        blocks: [],
+        ports: [],
+        isGroup: true,
+        groupColor: pickedColor,
+        updatedAt: now
+      }
+    };
+
+    const targetSet = new Set(targets.map(t => t.id));
+    set(state => ({
+      project: {
+        ...state.project,
+        canvases: state.project.canvases.map(c => {
+          if (c.id !== state.project.activeCanvasId) return c;
+          const updated = c.nodes.map(n => {
+            if (!targetSet.has(n.id)) return n;
+            const abs = absById.get(n.id) ?? n.position;
+            const nextChild: GameNode = {
+              ...n,
+              parentId: groupNode.id,
+              expandParent: true,
+              position: {
+                x: Math.round(abs.x - groupX),
+                y: Math.round(abs.y - groupY)
+              }
+            };
+            delete nextChild.extent;
+            return nextChild;
+          });
+          return { ...c, nodes: sortNodesParentsFirst([groupNode, ...updated]) };
+        }),
+        updatedAt: now
+      },
+      selectedNodeId: groupNode.id,
+      dirty: true
+    }));
+
+    return groupNode;
+  },
+
+  assignNodeToGroup: (nodeId, targetGroupId) => {
+    const s = get();
+    const activeCanvas = s.project.canvases.find(c => c.id === s.project.activeCanvasId);
+    if (!activeCanvas) return false;
+    const target = activeCanvas.nodes.find(n => n.id === nodeId);
+    if (!target || isGroupNode(target)) return false;
+    if ((target.parentId ?? null) === targetGroupId) return false;
+
+    s.pushHistory();
+    const now = new Date().toISOString();
+    set(state => ({
+      project: {
+        ...state.project,
+        canvases: state.project.canvases.map(c =>
+          c.id === state.project.activeCanvasId
+            ? { ...c, nodes: assignNodeToGroupUtil(c.nodes, nodeId, targetGroupId) }
+            : c
+        ),
+        updatedAt: now
+      },
+      dirty: true
+    }));
+    return true;
+  },
+
+  ungroupNode: (groupId) => {
+    const s = get();
+    const activeCanvas = s.project.canvases.find(c => c.id === s.project.activeCanvasId);
+    const group = activeCanvas?.nodes.find(n => n.id === groupId);
+    if (!group || !isGroupNode(group)) return;
+    s.pushHistory();
+    const now = new Date().toISOString();
+    set(state => ({
+      project: {
+        ...state.project,
+        canvases: state.project.canvases.map(c =>
+          c.id === state.project.activeCanvasId
+            ? { ...c, nodes: ungroupAndRemoveGroup(c.nodes, groupId) }
+            : c
+        ),
+        updatedAt: now
+      },
+      selectedNodeId: state.selectedNodeId === groupId ? null : state.selectedNodeId,
+      dirty: true
+    }));
+  },
+
+  fitGroupToChildren: (groupId) => {
+    const s = get();
+    const activeCanvas = s.project.canvases.find(c => c.id === s.project.activeCanvasId);
+    const group = activeCanvas?.nodes.find(n => n.id === groupId);
+    if (!group || !isGroupNode(group)) return;
+    s.pushHistory();
+    const now = new Date().toISOString();
+    set(state => ({
+      project: {
+        ...state.project,
+        canvases: state.project.canvases.map(c =>
+          c.id === state.project.activeCanvasId
+            ? { ...c, nodes: fitGroupBoundsToChildren(c.nodes, groupId) }
+            : c
+        ),
+        updatedAt: now
+      },
+      dirty: true
+    }));
+  },
+
   deleteNode: (nodeId) => {
     get().pushHistory();
     set(s => ({
       project: {
         ...s.project,
-        canvases: s.project.canvases.map(c =>
-          c.id !== s.project.activeCanvasId
-            ? c
-            : {
-                ...c,
-                nodes: c.nodes.filter(n => n.id !== nodeId),
-                edges: c.edges.filter(e => e.source !== nodeId && e.target !== nodeId)
-              }
-        ),
+        canvases: s.project.canvases.map(c => {
+          if (c.id !== s.project.activeCanvasId) return c;
+          const target = c.nodes.find(n => n.id === nodeId);
+          const nextNodes =
+            target && isGroupNode(target)
+              ? ungroupAndRemoveGroup(c.nodes, nodeId)
+              : c.nodes.filter(n => n.id !== nodeId);
+          return {
+            ...c,
+            nodes: nextNodes,
+            edges: c.edges.filter(e => e.source !== nodeId && e.target !== nodeId)
+          };
+        }),
         updatedAt: new Date().toISOString()
       },
       selectedNodeId: s.selectedNodeId === nodeId ? null : s.selectedNodeId,
@@ -975,11 +1223,16 @@ export const useProjectStore = create<ProjectStore>((set, get) => ({
                 nodes: c.nodes.map(n => {
                   if (n.id !== nodeId) return n;
                   const nextStyle: CSSProperties = { ...(n.style ?? {}) };
+                  const isGrp = isGroupNode(n);
+                  const maxW = isGrp ? 2400 : 960;
+                  const maxH = isGrp ? 1800 : 1200;
+                  const minW = isGrp ? 260 : 240;
+                  const minH = isGrp ? 180 : 140;
                   if (typeof size.width === 'number' && Number.isFinite(size.width)) {
-                    nextStyle.width = Math.round(Math.min(960, Math.max(240, size.width)));
+                    nextStyle.width = Math.round(Math.min(maxW, Math.max(minW, size.width)));
                   }
                   if (typeof size.height === 'number' && Number.isFinite(size.height)) {
-                    nextStyle.height = Math.round(Math.min(1200, Math.max(140, size.height)));
+                    nextStyle.height = Math.round(Math.min(maxH, Math.max(minH, size.height)));
                   }
                   const nextPos =
                     typeof size.x === 'number' && typeof size.y === 'number'

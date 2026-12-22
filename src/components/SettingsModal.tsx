@@ -47,7 +47,7 @@ const SHORTCUTS = [
   ['Delete / Backspace', '删除选中节点或连线（遵守红线锁开关）'],
   ['右键画布 / 节点 / 连线', '打开自定义上下文菜单'],
   ['Ctrl+B / Ctrl+\\', '收起或展开左侧目录栏 / 右侧属性栏'],
-  ['Ctrl+K', '全局跨画布搜索跳转'],
+  ['Ctrl+K', '打开全局命令面板与跨画布搜索（输入 > 仅筛命令）'],
   ['Ctrl+S', '立即保存项目'],
   ['Ctrl+Z / Ctrl+Y', '单步撤销 / 重做'],
   ['T', '追踪选中节点的上下游影响链 Trace'],
@@ -275,10 +275,12 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
                 <div className="flex items-center justify-between gap-4 p-3 rounded-xl border border-slate-200 dark:border-slate-800">
                   <div>
-                    <div className="font-semibold">侧栏显示</div>
-                    <div className="text-[11px] text-slate-400 mt-0.5">也可用 Ctrl+B / Ctrl+\ 快速收起或展开。</div>
+                    <div className="font-semibold">侧栏与小地图显示</div>
+                    <div className="text-[11px] text-slate-400 mt-0.5">
+                      也可用 Ctrl+B / Ctrl+\ 折叠侧栏；画布较窄时小地图会自动隐藏避免遮挡。
+                    </div>
                   </div>
-                  <div className="flex gap-1.5">
+                  <div className="flex gap-1.5 flex-wrap justify-end">
                     <button
                       type="button"
                       onClick={() => onUpdatePrefs({ sidebarLeftOpen: !prefs.sidebarLeftOpen })}
@@ -296,6 +298,15 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       }`}
                     >
                       右栏：{prefs.sidebarRightOpen ? '开' : '收'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onUpdatePrefs({ showMiniMap: !prefs.showMiniMap })}
+                      className={`px-2.5 py-1 rounded-lg border text-[11px] ${
+                        prefs.showMiniMap ? 'border-indigo-500 bg-indigo-500/20 text-indigo-400' : 'border-slate-300 dark:border-slate-700'
+                      }`}
+                    >
+                      小地图：{prefs.showMiniMap ? '开' : '藏'}
                     </button>
                   </div>
                 </div>

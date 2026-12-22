@@ -2,6 +2,26 @@
 
 版本号严格采用两段格式（逢 10 进 1）：`v1.0` → `v1.1` → … → `v1.9` → `v2.0`。
 
+## v2.8 (2026-12-23)
+
+### 新增
+- **右下角小地图自适应隐藏与手动开关**：
+  - [src/hooks/useAppSettings.ts](src/hooks/useAppSettings.ts)、[src/App.tsx](src/App.tsx) 与 [src/components/SettingsModal.tsx](src/components/SettingsModal.tsx)：新增持久化偏好 `showMiniMap` 及 `ResizeObserver` 画布真实尺寸监听；当画布可视宽度 `< 580px` 或高度 `< 380px`（如右侧写作栏拉宽放大、开启分屏或窄屏窗口）时自动隐藏小地图避免遮挡节点，在右下角保留轻巧的「小地图(已适配隐藏)」胶囊按钮支持随时临时展开；宽屏时可随时手动隐藏/展开，并在设置页提供同步开关。
+- **画布原生分组框（`@xyflow/react` v12 Sub-Flows）**：
+  - 新增 [src/utils/groupUtils.ts](src/utils/groupUtils.ts) 与 [src/components/CanvasGroupNode.tsx](src/components/CanvasGroupNode.tsx)：严格维持节点数组中**父分组节点先于子节点**的拓扑排序（`sortNodesParentsFirst`），实现画布绝对坐标与父级相对坐标的无损双向换算（`assignNodeToGroup`）、拖入分组松手自动归组/拖出边界自动出组（`findContainingGroup`）、自由缩放边框（`NodeResizer`）、6 套柔和主题配色、双击分组标题原地改名、自适应包络子节点与解散分组保留全部节点；分组框全部走单步 `pushHistory()` 撤销。
+  - [src/store/useProjectStore.ts](src/store/useProjectStore.ts)、[src/components/InspectorPanel.tsx](src/components/InspectorPanel.tsx)、[src/components/ContextMenu.tsx](src/components/ContextMenu.tsx) 与 [src/components/SidebarTree.tsx](src/components/SidebarTree.tsx)：新增分组框专属检查器（组名、6 色切色板、成员定位/移出、自适应收紧、解散）、普通节点「所属分组」下拉归属、右键「在此处新建分组框 / 套入新分组框 / 移出分组 / 解散分组」以及左侧栏「新建画布分组框」快捷入口；删除分组框自动保留子节点坐标不丢失。
+  - 全链路生态适配：[src/utils/autoLayout.ts](src/utils/autoLayout.ts) 排版后自动重新包络分组框；[src/utils/markdownExporter.ts](src/utils/markdownExporter.ts) 导出 Mermaid `subgraph` 与 `- **Group**:` 元数据且不把空分组框污染为业务节点；[src/services/projectLinter.ts](src/services/projectLinter.ts) 豁免纯分组容器的孤岛/空节点误报，选中分组框导出 `TASK_PROMPT` 自动打包该分组全部成员；[src/components/GlobalTableView.tsx](src/components/GlobalTableView.tsx) 与底栏状态统计同步区分节点与分组计数。
+- **`Ctrl+K` 全局命令面板升级**：
+  - 新增 [src/components/CommandPaletteModal.tsx](src/components/CommandPaletteModal.tsx) 替换原单一搜索弹窗（清理 [src/components/CanvasModals.tsx](src/components/CanvasModals.tsx) 冗余代码）：融合跨画布节点/正文/表格/分组检索与 20+ 常用快捷指令（新建分组框、新建画布、自动排版、切换小地图、放大写作栏、切换视图、导出/导入 MD、切换视角、推演、分屏、开关主题、打开设置等），支持 `>` 前缀快速筛命令、范围胶囊切换与全键盘 `↑`/`↓`/`Enter`/`Esc` 操作。
+
+### 测试与打包
+- 新增 [src/__tests__/groupsAndPalette.test.ts](src/__tests__/groupsAndPalette.test.ts)（6 项），Vitest 提升至 **9 文件 / 43 项全通**；Rust `cargo test` **10/10 全通**，`cargo clippy --all-targets -- -D warnings` **0 警告**；Vite 6 生产构建 **0 警告**。
+- 本地 Chromium 实机验收小地图手动隐藏/展开、拉宽侧栏后窄画布（`192px`）自动隐藏与还原恢复、`Ctrl+K` 命令面板执行 `> 分组` 建组与跨画布跳转 `DATA-03`、右键节点「套入新分组框」及解散全程保持结构体检 0 误报。
+- 完成 `npm run tauri:build` 正式打包并重装本机验收：产出简体中文 Windows NSIS 安装包 **`2.89 MiB`**（`3,034,356` 字节，`节点地图/节点地图-KOKA_v2.8_x64-setup.exe`）与独立主程序 **`9.30 MiB`**（`9,756,160` 字节，`节点地图/节点地图-KOKA_v2.8.exe`）。
+
+### 变更
+- 按逢 10 进 1 规则升级应用与项目数据版本至 `v2.8`（`Cargo.toml` / `package.json` 机器清单记为 `2.8.0`），同步更新 [README.md](README.md) 与 [docs/PLAN.md](docs/PLAN.md)。
+
 ## v2.7 (2026-12-22)
 
 ### 新增

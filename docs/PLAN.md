@@ -152,33 +152,38 @@
 - 打包输出 `节点地图-KOKA_v2.7_x64-setup.exe`（`2.89 MiB`）与 `节点地图-KOKA_v2.7.exe`（`9.30 MiB`）至本地 `节点地图/` 目录并完成本机卸载旧版与重装实测。
 - 测试基线：Vitest **8 文件 / 37 项全通**，Rust `cargo test` **10/10 全通**，`cargo clippy --all-targets -- -D warnings` **0 警告**，Vite 6 分包 **0 警告**。
 
-### 后续演进计划（v2.8+）
+### v2.8（已完成并本地重装验收）：小地图隐藏适配、画布原生分组框与全局命令面板升级
+- **右下角小地图隐藏适配**：基于 `ResizeObserver` 监测画布真实可视尺寸，窄画布（宽 `< 580px` 或高 `< 380px`，如宽写作栏/分屏/窄屏）自动隐藏小地图释放视野，并支持右下角与全局设置随时手动隐藏/临时展开（持久化 `showMiniMap`）。
+- **画布原生分组框（`@xyflow/react` v12 Sub-Flows）**：新增 [src/utils/groupUtils.ts](src/utils/groupUtils.ts) 与 [src/components/CanvasGroupNode.tsx](src/components/CanvasGroupNode.tsx)，严格保持父分组先于子节点的拓扑顺序，实现绝对/相对坐标无损换算、拖入归组/拖出出组、6 色主题、`NodeResizer` 缩放、双击改名、自适应包络、解散保留节点与单步 `Ctrl+Z` 撤销；全链路适配 Dagre 布局、Mermaid `subgraph` 导出、体检零误报与分组级 `TASK_PROMPT` 导出。
+- **`Ctrl+K` 全局命令面板**：新增 [src/components/CommandPaletteModal.tsx](src/components/CommandPaletteModal.tsx) 融合节点/表格/正文/分组跨画布跳转与 20+ 快捷命令（支持 `>` 前缀与键盘导航）。
+- 打包输出 `节点地图-KOKA_v2.8_x64-setup.exe`（`2.89 MiB`）与 `节点地图-KOKA_v2.8.exe`（`9.30 MiB`）至本地 `节点地图/` 目录并完成本机重装验收。
+- 测试基线：Vitest **9 文件 / 43 项全通**，Rust `cargo test` **10/10 全通**，`cargo clippy --all-targets -- -D warnings` **0 警告**，Vite 6 分包 **0 警告**。
+
+### 后续演进计划（v2.9+）
 
 按“每轮单一主题、单步可验证、避免上下文淹没”的原则拆分为独立里程碑：
 
-1. **v2.8（画布分组框与命令面板升级）**：
-   - 基于 `@xyflow/react` v12 原生 Sub-Flows（`type: 'group'`、`parentId`、`extent: 'parent'`）实现可选画布分组框；严格维持节点数组中**父分组节点位于子节点之前**的拓扑顺序，动态入组/出组时完成画布绝对坐标与父级相对坐标换算，全部走单步 `pushHistory()` 撤销。
-   - 升级 `Ctrl+K` 为全局命令面板（融合节点/表格跳转、新建画布、自动排版、导出 MD、切换视角、打开全局设置等快捷指令）。
-2. **v2.9（联调与新版本发布）**：
+1. **v2.9（联调、高频交互打磨与新版 GitHub Release 发布）**：
    - 真实模型端点联调（Ollama / LM Studio / OpenAI 兼容 / DeepSeek）验证 SSE 流式输出与 `cancel_ai_stream` 中止。
+   - 按用户反馈择优落地顶栏瘦身与高危操作二次确认、宽栏表格就地轻编辑、左侧模版拖拽放点与画布双击连线写标签等 UX 打磨项。
    - 回归全量测试与 NSIS 打包，并同步发布最新 GitHub Release。
 
 ## 5. 换设备交接与当前环境检查表
 
-- **仓库基线**：`https://github.com/Ri1035/game-canvas.git`（公开仓库，分支 `main`，当前版本 `v2.7`，Git 标签同步至 `v2.7`）。
+- **仓库基线**：`https://github.com/Ri1035/game-canvas.git`（公开仓库，分支 `main`，当前版本 `v2.8`，Git 标签同步至 `v2.8`）。
 - **本机目录与安装包约定**：
   - 源码目录：`C:\Users\29969\Desktop\KOKA\game-canvas`（已配置全局 Git 身份 `Ri1035 <koka2996978242@outlook.com>` 与 Windows Git Credential Manager 认证）。
-  - 本地安装测试目录：`C:\Users\29969\Desktop\KOKA\game-canvas\节点地图`（已写入 `.gitignore`，存放 `节点地图-KOKA_v2.7_x64-setup.exe` 与便携版 `节点地图-KOKA_v2.7.exe`）。
-- **本机完整开发与编译工具链（已就绪并全量验证，2026-12-22）**：
+  - 本地安装测试目录：`C:\Users\29969\Desktop\KOKA\game-canvas\节点地图`（已写入 `.gitignore`，存放 `节点地图-KOKA_v2.8_x64-setup.exe` 与便携版 `节点地图-KOKA_v2.8.exe`）。
+- **本机完整开发与编译工具链（已就绪并全量验证，2026-12-23）**：
   - Node `v26.15.0` / npm `11.21.3`（PowerShell `CurrentUser` 策略 `RemoteSigned`）
   - Rust `1.100.1` (`stable-x86_64-pc-windows-msvc`) / Cargo `1.100.1` / Clippy `0.1.100`
   - Visual Studio 2022 C++ Build Tools（MSVC + Windows SDK）与 WebView2 Runtime（`155.0.4283.62`）
-- **已验证通过（v2.7）**：
-  - `npm test`：Vitest **8 文件 / 37 项全通**（~1.5s）。
+- **已验证通过（v2.8）**：
+  - `npm test`：Vitest **9 文件 / 43 项全通**（~1.8s）。
   - `npm run build`：`scripts/clean-dist.mjs` + `tsc` + Vite 6 分包，**0 错误 / 0 警告**。
   - `cargo test --manifest-path src-tauri/Cargo.toml`：**10/10 全通**。
   - `cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings`：**0 错误 / 0 警告**。
-  - `npm run tauri:build`：成功产出 `2.89 MiB` 简体中文 NSIS 安装包与 `9.30 MiB` 独立主程序。
-  - 本地实机验证：浏览器实测左边缘抓手拉宽至 `66%`、三档加宽/放大/还原切换、精简头部释放 `156px`、底边自由拉长（`+200px`）、一键拉满（`646px`）、`Ctrl+B` 无冲突及设置页托盘项；桌面端实测关闭主窗口隐藏到托盘后台运行、二次启动单实例自动唤出原窗口。
+  - `npm run tauri:build`：成功产出 `2.89 MiB` 简体中文 NSIS 安装包与 `9.30 MiB` 独立主程序并完成本机重装启动验收。
+  - 本地实机验证：浏览器实测小地图手动隐藏/展开与窄画布（`192px`）自动隐藏恢复、`Ctrl+K` 命令面板建组与跨画布跳转、节点右键套入分组与解散均 0 误报；桌面端实测 `v2.8` 正常安装运行。
 - **未在当前环境验收**：真实模型接口（Ollama / LM Studio / OpenAI 兼容 / DeepSeek）端到端联调。
 - **仓库外需单独备份/重配**：`%APPDATA%\com.ri1035.koka.nodemap\`（`settings.json`、`ai_settings.json`、`custom_templates.json`）及用户游戏设定项目目录（`project.json`、`assets/`、`exports/`、`.snapshots/`）。

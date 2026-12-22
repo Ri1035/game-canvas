@@ -5,6 +5,7 @@ export interface AppPreferences {
   strictRedlineDelete: boolean;
   agentBridgeEnabled: boolean;
   closeToTray: boolean;
+  showMiniMap: boolean;
   sidebarLeftOpen: boolean;
   sidebarRightOpen: boolean;
   sidebarRightWidth: number;
@@ -16,6 +17,7 @@ export const DEFAULT_APP_PREFERENCES: AppPreferences = {
   strictRedlineDelete: true,
   agentBridgeEnabled: true,
   closeToTray: true,
+  showMiniMap: true,
   sidebarLeftOpen: true,
   sidebarRightOpen: true,
   sidebarRightWidth: 380
@@ -42,6 +44,10 @@ function readStoredPrefs(): AppPreferences {
         typeof parsed.closeToTray === 'boolean'
           ? parsed.closeToTray
           : DEFAULT_APP_PREFERENCES.closeToTray,
+      showMiniMap:
+        typeof parsed.showMiniMap === 'boolean'
+          ? parsed.showMiniMap
+          : DEFAULT_APP_PREFERENCES.showMiniMap,
       sidebarLeftOpen:
         typeof parsed.sidebarLeftOpen === 'boolean'
           ? parsed.sidebarLeftOpen

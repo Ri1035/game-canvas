@@ -7,6 +7,7 @@ import {
   type NodeCategory
 } from '../types/schema';
 import { useProjectStore } from '../store/useProjectStore';
+import { isGroupNode } from '../utils/groupUtils';
 
 interface GlobalTableViewProps {
   onJumpToNode: (canvasId: string, nodeId: string) => void;
@@ -35,6 +36,7 @@ export const GlobalTableView: React.FC<GlobalTableViewProps> = ({
     const q = query.trim().toLowerCase();
     const list = project.canvases.flatMap(canvas =>
       canvas.nodes
+        .filter(node => !isGroupNode(node))
         .map(node => {
           const isPortal = Boolean(node.data.portalTarget);
           const srcCanvas = isPortal

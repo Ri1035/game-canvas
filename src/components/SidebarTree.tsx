@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Bookmark, FolderTree, Layers, PanelLeftClose, Plus, Trash2 } from 'lucide-react';
+import { Bookmark, FolderKanban, FolderTree, Layers, PanelLeftClose, Plus, Trash2 } from 'lucide-react';
 import { NODE_TYPE_META } from '../types/schema';
 import { NODE_TEMPLATES } from '../templates/starterTemplates';
 import { useProjectStore } from '../store/useProjectStore';
@@ -16,6 +16,7 @@ export const SidebarTree: React.FC<SidebarTreeProps> = ({ onCollapse }) => {
     renameCanvas,
     deleteCanvas,
     addNodeFromTemplate,
+    addGroupNode,
     customTemplates,
     addNodeFromCustomTemplate,
     deleteCustomTemplate
@@ -123,6 +124,19 @@ export const SidebarTree: React.FC<SidebarTreeProps> = ({ onCollapse }) => {
 
       {/* Node Templates Palette */}
       <div className="p-3 flex-1 overflow-y-auto">
+        <button
+          type="button"
+          onClick={() => addGroupNode()}
+          className="w-full mb-3 px-2.5 py-2 rounded-lg border border-dashed border-indigo-400/70 dark:border-indigo-500/60 bg-indigo-500/[0.06] hover:bg-indigo-500/15 text-left transition-all flex items-center gap-2"
+          title="在当前画布添加一个可缩放分组框（支持拖入节点自动归组）"
+        >
+          <FolderKanban className="w-3.5 h-3.5 text-indigo-500 dark:text-indigo-400 shrink-0" />
+          <div className="min-w-0">
+            <div className="text-xs font-semibold text-indigo-600 dark:text-indigo-300 truncate">新建画布分组框</div>
+            <div className="text-[10px] text-slate-400 truncate">GRP · 归类模块并支持拖入/出组</div>
+          </div>
+        </button>
+
         <div className="text-xs font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider mb-2">
           节点快捷模版（点击添加）
         </div>

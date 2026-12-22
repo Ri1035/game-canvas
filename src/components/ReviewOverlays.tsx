@@ -20,6 +20,7 @@ import {
   type ProjectData
 } from '../types/schema';
 import { PERSPECTIVE_OPTIONS, type PerspectiveFilter } from '../utils/graphAnalysis';
+import { isGroupNode } from '../utils/groupUtils';
 import type { LintIssue } from '../services/canvasAgent';
 
 interface ReviewToolbarProps {
@@ -411,7 +412,8 @@ export const StatusBar: React.FC<StatusBarProps> = ({
   onJumpToIssue
 }) => {
   const [open, setOpen] = useState(false);
-  const totalNodes = project.canvases.reduce((acc, c) => acc + c.nodes.length, 0);
+  const totalNodes = project.canvases.reduce((acc, c) => acc + c.nodes.filter(n => !isGroupNode(n)).length, 0);
+  const totalGroups = project.canvases.reduce((acc, c) => acc + c.nodes.filter(isGroupNode).length, 0);
   const totalEdges = project.canvases.reduce((acc, c) => acc + c.edges.length, 0);
   const errorCount = issues.filter(i => i.severity === 'error').length;
   const warnCount = issues.filter(i => i.severity === 'warn').length;
@@ -422,6 +424,7 @@ export const StatusBar: React.FC<StatusBarProps> = ({
         <span>节点地图-KOKA {APP_VERSION}</span>
         <span>画布 {project.canvases.length}</span>
         <span>节点 {totalNodes}</span>
+        {totalGroups > 0 && <span>分组 {totalGroups}</span>}
         <span>连线 {totalEdges}</span>
         <button
           type="button"

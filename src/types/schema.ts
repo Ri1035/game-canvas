@@ -1,7 +1,7 @@
 import type { Node, Edge } from '@xyflow/react';
 
-export const APP_VERSION = 'v2.7';
-export const SCHEMA_VERSION = '2.7';
+export const APP_VERSION = 'v2.8';
+export const SCHEMA_VERSION = '2.8';
 
 export type NodeCategory =
   | 'flow'
@@ -124,10 +124,14 @@ export interface GameNodeData extends Record<string, unknown> {
   portalTarget?: PortalTargetRef;
   /** Marks a red-line / immutable spec node guarded against accidental deletion or patch overwrite. */
   locked?: boolean;
+  /** Marks a canvas visual group container (React Flow v12 sub-flow parent). */
+  isGroup?: boolean;
+  /** Accent hex color for a group container. */
+  groupColor?: string;
   updatedAt: string;
 }
 
-export type GameNode = Node<GameNodeData, 'gameNode'>;
+export type GameNode = Node<GameNodeData, 'gameNode' | 'groupNode'>;
 
 export interface GameEdgeData extends Record<string, unknown> {
   templateId?: string;

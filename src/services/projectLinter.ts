@@ -7,6 +7,7 @@ import {
   type TableBlock
 } from '../types/schema';
 import { computeProjectDelta, renderMarkdownTable } from '../utils/markdownExporter';
+import { isGroupNode } from '../utils/groupUtils';
 
 export interface LintIssue {
   id: string;
@@ -116,7 +117,12 @@ export function serializeCanvasContext(project: ProjectData, selectedNodeId: str
   ];
 
   active.nodes.forEach(n => {
+    if (isGroupNode(n)) return;
     const flags: string[] = [];
+    if (n.parentId) {
+      const parentGrp = nodeMap.get(n.parentId);
+      if (parentGrp && isGroupNode(parentGrp)) flags.push(`group=${parentGrp.data.title}`);
+    }
     if (n.data.locked) flags.push('locked=true');
     if (n.data.portalTarget) {
       const srcC = project.canvases.find(c => c.id === n.data.portalTarget?.canvasId);
@@ -157,6 +163,7 @@ export function lintProject(project: ProjectData): LintIssue[] {
 
   project.canvases.forEach(canvas => {
     canvas.nodes.forEach(node => {
+      if (isGroupNode(node)) return;
       allShortIds.add(node.data.shortId);
       if (!allNodesByShortId.has(node.data.shortId) || !node.data.portalTarget) {
         allNodesByShortId.set(node.data.shortId, node);
@@ -204,14 +211,15 @@ export function lintProject(project: ProjectData): LintIssue[] {
       inDeg.set(edge.target, (inDeg.get(edge.target) ?? 0) + 1);
     });
 
-    canvas.nodes.forEach(node => {
+    const contentNodes = canvas.nodes.filter(n => !isGroupNode(n));
+    contentNodes.forEach(node => {
       const locs = shortIdLocations.get(node.data.shortId) ?? [];
       locs.push({ canvasId: canvas.id, canvasName: canvas.name, nodeId: node.id });
       shortIdLocations.set(node.data.shortId, locs);
 
       const ins = inDeg.get(node.id) ?? 0;
       const outs = outDeg.get(node.id) ?? 0;
-      if (canvas.nodes.length > 1 && ins === 0 && outs === 0) {
+      if (contentNodes.length > 1 && ins === 0 && outs === 0) {
         issues.push({
           id: `orphan_${node.id}`,
           severity: 'warn',
@@ -431,11 +439,12 @@ export function buildTaskPromptPackage(
   let scopeLabel = '';
   let fallbackNotice: string | null = null;
 
+  const activeContentNodes = active.nodes.filter(n => !isGroupNode(n));
   if (mode === 'delta') {
     if (!delta.hasBaseline) {
-      const nodeMap = new Map<string, GameNode>(active.nodes.map(n => [n.id, n]));
+      const nodeMap = new Map<string, GameNode>(activeContentNodes.map(n => [n.id, n]));
       const fallbackNodes =
-        selectedNodeId && nodeMap.has(selectedNodeId) ? [nodeMap.get(selectedNodeId)!] : active.nodes;
+        selectedNodeId && nodeMap.has(selectedNodeId) ? [nodeMap.get(selectedNodeId)!] : activeContentNodes;
       targets = fallbackNodes.map(node => ({ canvas: active, node }));
       scopeLabel = `增量回退（无历史导出基线，导出 ${targets.length} 个节点）`;
       fallbackNotice =
@@ -443,6 +452,7 @@ export function buildTaskPromptPackage(
     } else {
       project.canvases.forEach(c => {
         c.nodes.forEach(n => {
+          if (isGroupNode(n)) return;
           if (changedSet.has(n.data.shortId)) {
             targets.push({
               canvas: c,
@@ -455,11 +465,19 @@ export function buildTaskPromptPackage(
       scopeLabel = `增量变更（新增 ${delta.addedShortIds.length} / 修改 ${delta.modifiedShortIds.length} / 删除 ${delta.removedEntries.length}）`;
     }
   } else {
-    const nodeMap = new Map<string, GameNode>(active.nodes.map(n => [n.id, n]));
-    const autoNodes =
-      selectedNodeId && nodeMap.has(selectedNodeId) ? [nodeMap.get(selectedNodeId)!] : active.nodes;
+    const nodeMap = new Map<string, GameNode>(activeContentNodes.map(n => [n.id, n]));
+    const selectedRaw = selectedNodeId ? active.nodes.find(n => n.id === selectedNodeId) : undefined;
+    let autoNodes: GameNode[];
+    if (selectedRaw && isGroupNode(selectedRaw)) {
+      const groupMembers = activeContentNodes.filter(n => n.parentId === selectedRaw.id);
+      autoNodes = groupMembers.length > 0 ? groupMembers : activeContentNodes;
+      scopeLabel = `${autoNodes.length} 个节点（分组：${selectedRaw.data.title}）`;
+    } else {
+      autoNodes =
+        selectedNodeId && nodeMap.has(selectedNodeId) ? [nodeMap.get(selectedNodeId)!] : activeContentNodes;
+      scopeLabel = `${autoNodes.length} 个节点（${active.name}）`;
+    }
     targets = autoNodes.map(node => ({ canvas: active, node }));
-    scopeLabel = `${targets.length} 个节点（${active.name}）`;
   }
 
   const headerLines: string[] = [

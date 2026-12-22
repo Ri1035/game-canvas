@@ -2,6 +2,7 @@ import React, { useEffect, useRef } from 'react';
 import {
   Copy,
   Crosshair,
+  FolderKanban,
   GitBranch,
   LayoutGrid,
   Lock,
@@ -10,10 +11,12 @@ import {
   Plus,
   RotateCcw,
   Trash2,
+  Ungroup,
   Unlock
 } from 'lucide-react';
 import { EDGE_TEMPLATES, NODE_TYPE_META, type GameEdge, type GameNode } from '../types/schema';
 import { NODE_TEMPLATES } from '../templates/starterTemplates';
+import { isGroupNode } from '../utils/groupUtils';
 
 export type ContextMenuTarget =
   | { kind: 'pane'; screenX: number; screenY: number; flowPos: { x: number; y: number } }
@@ -25,6 +28,11 @@ interface ContextMenuProps {
   isPinned: boolean;
   onClose: () => void;
   onAddNode: (templateId: string, pos: { x: number; y: number }) => void;
+  onAddGroup: (pos: { x: number; y: number }) => void;
+  onWrapInGroup: (nodeId: string) => void;
+  onDetachFromGroup: (nodeId: string) => void;
+  onFitGroup: (groupId: string) => void;
+  onUngroup: (groupId: string) => void;
   onAutoLayout: () => void;
   onFitView: () => void;
   onAddCanvas: () => void;
@@ -45,6 +53,11 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
   isPinned,
   onClose,
   onAddNode,
+  onAddGroup,
+  onWrapInGroup,
+  onDetachFromGroup,
+  onFitGroup,
+  onUngroup,
   onAutoLayout,
   onFitView,
   onAddCanvas,
@@ -110,6 +123,16 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
           <button
             type="button"
             onClick={() => {
+              onAddGroup(target.flowPos);
+              onClose();
+            }}
+            className={itemCls}
+          >
+            <FolderKanban className="w-3.5 h-3.5 text-indigo-400" /> 在此处新建分组框
+          </button>
+          <button
+            type="button"
+            onClick={() => {
               onAutoLayout();
               onClose();
             }}
@@ -140,7 +163,46 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
         </>
       )}
 
-      {target.kind === 'node' && (
+      {target.kind === 'node' && isGroupNode(target.node) && (
+        <>
+          <div className="px-2 py-1 text-[10px] font-mono font-bold text-indigo-500 dark:text-indigo-400 truncate">
+            分组 · {target.node.data.title}
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              onInspectNode(target.node.id);
+              onClose();
+            }}
+            className={itemCls}
+          >
+            <FolderKanban className="w-3.5 h-3.5 text-indigo-400" /> 编辑分组名称与配色
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              onFitGroup(target.node.id);
+              onClose();
+            }}
+            className={itemCls}
+          >
+            <Maximize2 className="w-3.5 h-3.5 text-cyan-400" /> 自适应包络组内节点
+          </button>
+          <div className="my-1 border-t border-slate-200 dark:border-slate-800" />
+          <button
+            type="button"
+            onClick={() => {
+              onUngroup(target.node.id);
+              onClose();
+            }}
+            className={dangerCls}
+          >
+            <Ungroup className="w-3.5 h-3.5" /> 解散分组（保留节点）
+          </button>
+        </>
+      )}
+
+      {target.kind === 'node' && !isGroupNode(target.node) && (
         <>
           <div className="px-2 py-1 text-[10px] font-mono font-bold text-indigo-500 dark:text-indigo-400 truncate">
             {target.node.data.shortId} · {target.node.data.title}
@@ -165,6 +227,29 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
           >
             <Copy className="w-3.5 h-3.5 text-slate-400" /> 复制引用 @{target.node.data.shortId}
           </button>
+          {target.node.parentId ? (
+            <button
+              type="button"
+              onClick={() => {
+                onDetachFromGroup(target.node.id);
+                onClose();
+              }}
+              className={itemCls}
+            >
+              <Ungroup className="w-3.5 h-3.5 text-amber-400" /> 移出当前分组
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() => {
+                onWrapInGroup(target.node.id);
+                onClose();
+              }}
+              className={itemCls}
+            >
+              <FolderKanban className="w-3.5 h-3.5 text-indigo-400" /> 套入新分组框
+            </button>
+          )}
           {!target.node.data.portalTarget && (
             <button
               type="button"

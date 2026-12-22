@@ -6,12 +6,15 @@ import {
   Crosshair,
   ExternalLink,
   FileText,
+  FolderKanban,
   Lock,
+  Maximize2,
   Pin,
   Plus,
   RotateCcw,
   Table2,
   Trash2,
+  Ungroup,
   Unlock,
   Upload
 } from 'lucide-react';
@@ -24,6 +27,7 @@ import {
 import { useProjectStore } from '../store/useProjectStore';
 import { fsAdapter } from '../adapters/fsAdapter';
 import { findReferencingPortals } from '../utils/graphAnalysis';
+import { GROUP_COLOR_PRESETS, isGroupNode } from '../utils/groupUtils';
 import { EdgeInspector, InspectorBlockList, PortalNodeInspector } from './InspectorSubViews';
 
 interface InspectorPanelProps {
@@ -60,6 +64,9 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
     selectedEdgeId,
     updateNodeMeta,
     resetNodeSize,
+    assignNodeToGroup,
+    ungroupNode,
+    fitGroupToChildren,
     addBlock,
     updateBlock,
     moveBlock,
@@ -156,6 +163,124 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
 
   const { data } = selectedNode;
   const otherCanvases = project.canvases.filter(c => c.id !== project.activeCanvasId);
+  const canvasGroups = (activeCanvas?.nodes ?? []).filter(isGroupNode);
+
+  if (isGroupNode(selectedNode)) {
+    const members = (activeCanvas?.nodes ?? []).filter(n => n.parentId === selectedNode.id && !isGroupNode(n));
+    const accent = data.groupColor || GROUP_COLOR_PRESETS[0].color;
+    return (
+      <aside className="flex-1 min-h-0 p-4 flex flex-col gap-4 overflow-y-auto text-xs">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-1.5 font-mono font-bold" style={{ color: accent }}>
+            <FolderKanban className="w-4 h-4 shrink-0" />
+            <span>画布分组框 · {data.shortId}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              ungroupNode(selectedNode.id);
+              onNotify(`已解散分组「${data.title}」（组内节点位置已保留，可 Ctrl+Z 撤销）`);
+            }}
+            className="text-xs px-2 py-1 rounded bg-red-500/10 hover:bg-red-500/20 text-red-500 dark:text-red-400 flex items-center gap-1 font-medium shrink-0"
+            title="解散分组框并保留内部所有节点"
+          >
+            <Ungroup className="w-3.5 h-3.5" /> 解散分组
+          </button>
+        </div>
+
+        <div className="space-y-2.5">
+          <div>
+            <label className="block text-[11px] text-slate-400 mb-1">分组名称</label>
+            <input
+              type="text"
+              value={data.title}
+              onChange={e => updateNodeMeta(selectedNode.id, { title: e.target.value })}
+              className="w-full px-2.5 py-1.5 rounded-lg text-xs bg-slate-50 dark:bg-[#0d1117] border border-slate-300 dark:border-slate-700 focus:outline-none focus:border-indigo-500"
+            />
+          </div>
+
+          <div>
+            <label className="block text-[11px] text-slate-400 mb-1.5">分组主题配色</label>
+            <div className="grid grid-cols-3 gap-1.5">
+              {GROUP_COLOR_PRESETS.map(preset => {
+                const active = accent.toLowerCase() === preset.color.toLowerCase();
+                return (
+                  <button
+                    key={preset.id}
+                    type="button"
+                    onClick={() => updateNodeMeta(selectedNode.id, { groupColor: preset.color })}
+                    className={`px-2 py-1.5 rounded-lg border text-[11px] flex items-center gap-1.5 transition-colors ${
+                      active
+                        ? 'border-indigo-500 bg-indigo-500/15 font-semibold'
+                        : 'border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0d1117] hover:border-slate-400'
+                    }`}
+                  >
+                    <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ backgroundColor: preset.color }} />
+                    <span>{preset.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {members.length > 0 && (
+            <button
+              type="button"
+              onClick={() => {
+                fitGroupToChildren(selectedNode.id);
+                onNotify('已按成员节点自适应收紧分组边框（可 Ctrl+Z 撤销）');
+              }}
+              className="w-full py-1.5 rounded-lg bg-indigo-600/15 hover:bg-indigo-600/25 border border-indigo-500/40 text-indigo-500 dark:text-indigo-300 text-xs font-medium flex items-center justify-center gap-1.5"
+            >
+              <Maximize2 className="w-3.5 h-3.5" /> 自适应包络组内节点
+            </button>
+          )}
+        </div>
+
+        <div className="pt-2 border-t border-slate-200 dark:border-slate-800 space-y-2">
+          <div className="text-[11px] font-semibold text-slate-400">
+            组内成员节点（{members.length}）
+          </div>
+          {members.length === 0 ? (
+            <div className="p-3 rounded-lg bg-slate-50 dark:bg-[#0d1117] border border-slate-200 dark:border-slate-800 text-[11px] text-slate-400 leading-relaxed">
+              将画布上的任意节点拖进分组框内松手，或在节点属性中指定所属分组即可加入。
+            </div>
+          ) : (
+            <div className="space-y-1.5">
+              {members.map(m => (
+                <div
+                  key={m.id}
+                  className="flex items-center justify-between gap-1.5 px-2.5 py-1.5 rounded-lg bg-slate-50 dark:bg-[#0d1117] border border-slate-200 dark:border-slate-800"
+                >
+                  <button
+                    type="button"
+                    onClick={() => onFocusNode(m.id)}
+                    className="flex items-center gap-1.5 min-w-0 flex-1 text-left hover:text-indigo-400"
+                  >
+                    <span className="font-mono text-[10px] font-bold text-indigo-500 dark:text-indigo-400 shrink-0">
+                      {m.data.shortId}
+                    </span>
+                    <span className="truncate">{m.data.title}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      assignNodeToGroup(m.id, null);
+                      onNotify(`已将 ${m.data.shortId} 移出分组`);
+                    }}
+                    className="text-[10px] px-1.5 py-0.5 rounded text-slate-400 hover:text-red-400 hover:bg-red-500/10 shrink-0"
+                    title="移出当前分组"
+                  >
+                    移出
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      </aside>
+    );
+  }
 
   if (data.portalTarget) {
     return (
@@ -347,6 +472,37 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
               </div>
             </div>
           </div>
+
+          {canvasGroups.length > 0 && (
+            <div className="flex items-center gap-2">
+              <label className="text-[11px] text-slate-400 shrink-0 flex items-center gap-1">
+                <FolderKanban className="w-3 h-3 text-indigo-400" /> 所属分组
+              </label>
+              <select
+                value={selectedNode.parentId ?? ''}
+                onChange={e => {
+                  const nextGroupId = e.target.value || null;
+                  const changed = assignNodeToGroup(selectedNode.id, nextGroupId);
+                  if (changed) {
+                    const targetGrp = canvasGroups.find(g => g.id === nextGroupId);
+                    onNotify(
+                      targetGrp
+                        ? `已将 ${data.shortId} 归入分组「${targetGrp.data.title}」`
+                        : `已将 ${data.shortId} 移出分组`
+                    );
+                  }
+                }}
+                className="flex-1 min-w-0 px-2 py-1 rounded-lg text-xs bg-slate-50 dark:bg-[#0d1117] border border-slate-300 dark:border-slate-700 focus:outline-none"
+              >
+                <option value="" className="bg-white dark:bg-[#161b22]">（无分组）</option>
+                {canvasGroups.map(g => (
+                  <option key={g.id} value={g.id} className="bg-white dark:bg-[#161b22]">
+                    {g.data.shortId} · {g.data.title}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
 
           {/* Add Content Blocks */}
           <div className="pt-2 border-t border-slate-200 dark:border-slate-800">
