@@ -250,6 +250,46 @@ export function hasPatchMutations(patch: CanvasPatch): boolean {
   );
 }
 
+const NODE_EST_W = 340;
+const NODE_EST_H = 240;
+const NODE_GAP = 56;
+
+export function findFreeNodePosition(
+  existingNodes: GameNode[],
+  indexHint = 0
+): { x: number; y: number } {
+  const overlaps = (x: number, y: number): boolean =>
+    existingNodes.some(n => {
+      const nw = n.measured?.width ?? NODE_EST_W;
+      const nh = n.measured?.height ?? NODE_EST_H;
+      return (
+        x < n.position.x + nw + NODE_GAP &&
+        x + NODE_EST_W + NODE_GAP > n.position.x &&
+        y < n.position.y + nh + NODE_GAP &&
+        y + NODE_EST_H + NODE_GAP > n.position.y
+      );
+    });
+
+  const startCol = indexHint % 3;
+  const startRow = Math.floor(indexHint / 3);
+  for (let row = startRow; row < startRow + 20; row++) {
+    for (let col = row === startRow ? startCol : 0; col < 4; col++) {
+      const cx = 80 + col * (NODE_EST_W + NODE_GAP + 60);
+      const cy = 120 + row * (NODE_EST_H + NODE_GAP + 20);
+      if (!overlaps(cx, cy)) return { x: cx, y: cy };
+    }
+  }
+
+  const maxBottom = existingNodes.reduce(
+    (acc, n) => Math.max(acc, n.position.y + (n.measured?.height ?? NODE_EST_H)),
+    60
+  );
+  return {
+    x: 80 + (indexHint % 3) * (NODE_EST_W + NODE_GAP + 60),
+    y: maxBottom + NODE_GAP + 20
+  };
+}
+
 /**
  * Applies a batch of graph patches onto the active canvas as a single undoable transaction.
  */
@@ -319,10 +359,11 @@ export function applyCanvasPatch(patch: CanvasPatch): PatchApplyStats {
       const category = toSafeCategory(spec.category);
       const shortId = allocateShortId(usedShortIds, category, spec.shortId);
       const status = toSafeStatus(spec.status);
+      const position = spec.position ?? findFreeNodePosition(nodes, idx);
       const node: GameNode = {
         id: `n_${uid()}`,
         type: 'gameNode',
-        position: spec.position ?? { x: 120 + (idx % 3) * 380, y: 120 + Math.floor(idx / 3) * 280 },
+        position,
         data: {
           shortId,
           title: spec.title?.trim() || `新节点 ${shortId}`,

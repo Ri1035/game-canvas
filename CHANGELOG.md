@@ -2,6 +2,26 @@
 
 版本号严格采用两段格式（逢 10 进 1）：`v1.0` → `v1.1` → … → `v1.9` → `v2.0`。
 
+## v1.6 (2026-12-22)
+
+### 优化与重构
+- **Rust 后端模块化与连接池复用**：将原 999 行 `lib.rs` 拆分为 [src-tauri/src/fs_ops.rs](src-tauri/src/fs_ops.rs)（路径安全、原子读写、资产/导出/快照）、[src-tauri/src/ai_proxy.rs](src-tauri/src/ai_proxy.rs)（模型代理、SSE 解析与流生命周期）和精简后的 [src-tauri/src/lib.rs](src-tauri/src/lib.rs)（244 行）；通过 Tauri `AiRuntimeState` 托管单例复用 `reqwest::Client` 连接池，不再每次请求重建客户端。
+- **后端真正中止 SSE 流**：新增 `cancel_ai_stream` 命令与 `StreamRegistrationGuard`（`Drop` 自动清理请求登记），前端点击「停止」时桌面端会立即中断后端拉流。
+- **前端模块化与克隆优化**：抽离 [src/hooks/useAutoSave.ts](src/hooks/useAutoSave.ts)（`App.tsx` 瘦身至 1100 行）；[src/store/useProjectStore.ts](src/store/useProjectStore.ts) 撤销栈快照改用 `structuredClone`（带 JSON 回退）。
+- **收紧桌面端 CSP**：[src-tauri/tauri.conf.json](src-tauri/tauri.conf.json) 将生产环境 `connect-src` 收紧为 `'self' ipc: http://ipc.localhost`，并单独配置 `devCsp` 放行本地 Vite HMR。
+
+### 新增
+- 接入 **Vitest** 前端单元测试（`npm test`），首批覆盖 3 个核心模块共 7 项测试：[src/__tests__/canvasAgent.test.ts](src/__tests__/canvasAgent.test.ts)、[src/__tests__/markdownSync.test.ts](src/__tests__/markdownSync.test.ts)、[src/__tests__/graphAnalysis.test.ts](src/__tests__/graphAnalysis.test.ts)。
+- Rust 单元测试新增 `stream_cancel_flag_lifecycle`（共 8 项全通）。
+
+### 修复
+- 修复 [src/services/canvasAgent.ts](src/services/canvasAgent.ts) `create_nodes` 未指定 `auto_layout` 时新节点可能叠放在已有节点下方的问题（新增 `findFreeNodePosition` 矩形避让落点算法）。
+- 修复 [src/components/GlobalTableView.tsx](src/components/GlobalTableView.tsx) 窄列宽下「节点标题」截断的问题，同时保证「类型」列完整显示。
+- 拉宽 [src/templates/starterTemplates.ts](src/templates/starterTemplates.ts) 初始骨架节点水平间距，消除连线标签被节点边框挤压的问题，并刷新 [README.md](README.md) 预览图。
+
+### 变更
+- 升级应用与项目数据版本至 `v1.6`（`Cargo.toml` / `package.json` 机器清单因工具链 SemVer 限制记为 `1.6.0`）。
+
 ## v1.5 (2026-12-22)
 
 ### 新增

@@ -183,11 +183,21 @@ function extractSseDelta(line: string): string | null {
   }
 }
 
+export async function cancelAiStream(requestId: string): Promise<void> {
+  if (!isTauri() || !requestId) return;
+  try {
+    await invoke<boolean>('cancel_ai_stream', { requestId });
+  } catch {
+    // Stream may already have completed
+  }
+}
+
 export async function requestChatCompletionStream(
   settings: AiSettings,
   messages: ChatMessage[],
   onDelta: (chunk: string) => void,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  requestId?: string
 ): Promise<string> {
   if (!settings.model.trim()) {
     throw new Error('请先在设置中填写模型名称');
@@ -205,6 +215,7 @@ export async function requestChatCompletionStream(
       model: settings.model,
       messages,
       temperature: settings.temperature,
+      requestId: requestId ?? null,
       onEvent: channel
     });
   }

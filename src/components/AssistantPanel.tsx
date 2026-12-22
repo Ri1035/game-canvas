@@ -12,7 +12,7 @@ import {
   Stethoscope,
   Wand2
 } from 'lucide-react';
-import { requestChatCompletionStream, type AiSettings, type ChatMessage } from '../services/aiClient';
+import { cancelAiStream, requestChatCompletionStream, type AiSettings, type ChatMessage } from '../services/aiClient';
 import {
   AGENT_SYSTEM_PROMPT,
   applyCanvasPatch,
@@ -66,6 +66,7 @@ export const AssistantPanel: React.FC<AssistantPanelProps> = ({
   const [busy, setBusy] = useState(false);
   const [streamingText, setStreamingText] = useState('');
   const abortRef = useRef<AbortController | null>(null);
+  const activeRequestIdRef = useRef<string | null>(null);
   const cancelledRef = useRef(false);
   const feedEndRef = useRef<HTMLDivElement | null>(null);
   const [feed, setFeed] = useState<FeedEntry[]>([
@@ -82,6 +83,11 @@ export const AssistantPanel: React.FC<AssistantPanelProps> = ({
 
   const handleStop = () => {
     cancelledRef.current = true;
+    const reqId = activeRequestIdRef.current;
+    activeRequestIdRef.current = null;
+    if (reqId) {
+      void cancelAiStream(reqId);
+    }
     abortRef.current?.abort();
     abortRef.current = null;
     setBusy(false);
@@ -103,7 +109,9 @@ export const AssistantPanel: React.FC<AssistantPanelProps> = ({
     if (busy) return;
     cancelledRef.current = false;
     const controller = new AbortController();
+    const requestId = `stream_${Date.now()}_${uid()}`;
     abortRef.current = controller;
+    activeRequestIdRef.current = requestId;
     setBusy(true);
     setStreamingText('');
     setFeed(prev => [...prev, { id: uid(), role: 'user', text: userLabel }]);
@@ -122,7 +130,8 @@ export const AssistantPanel: React.FC<AssistantPanelProps> = ({
             setStreamingText(prev => prev + chunk);
           }
         },
-        controller.signal
+        controller.signal,
+        requestId
       );
       if (cancelledRef.current) return;
       const envelope = extractJsonPatch(raw);
@@ -154,6 +163,7 @@ export const AssistantPanel: React.FC<AssistantPanelProps> = ({
       ]);
     } finally {
       abortRef.current = null;
+      activeRequestIdRef.current = null;
       if (!cancelledRef.current) {
         setBusy(false);
       }

@@ -194,7 +194,7 @@ export function createStarterProject(template: 'indie_std' | 'rpg' | 'blank'): P
             {
               id: 'n_qst_1',
               type: 'gameNode',
-              position: { x: 460, y: 120 },
+              position: { x: 540, y: 120 },
               data: {
                 shortId: 'QST-01',
                 title: '序章：雨夜车站',
@@ -309,7 +309,7 @@ export function createStarterProject(template: 'indie_std' | 'rpg' | 'blank'): P
           {
             id: 'n_flow_loop',
             type: 'gameNode',
-            position: { x: 440, y: 120 },
+            position: { x: 510, y: 120 },
             data: {
               shortId: 'FLOW-01',
               title: '局内核心循环',
@@ -328,7 +328,7 @@ export function createStarterProject(template: 'indie_std' | 'rpg' | 'blank'): P
           {
             id: 'n_mech_combat',
             type: 'gameNode',
-            position: { x: 820, y: 120 },
+            position: { x: 960, y: 120 },
             data: {
               shortId: 'MECH-01',
               title: '战斗伤害计算机制',

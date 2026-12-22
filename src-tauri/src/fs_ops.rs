@@ -1,0 +1,465 @@
+use base64::engine::general_purpose::STANDARD as BASE64_STANDARD;
+use base64::Engine;
+use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
+use std::fs;
+use std::path::{Component, Path, PathBuf};
+use std::time::{SystemTime, UNIX_EPOCH};
+use tauri::{AppHandle, Manager};
+
+pub const SETTINGS_FILE: &str = "settings.json";
+pub const AI_SETTINGS_FILE: &str = "ai_settings.json";
+pub const CUSTOM_TEMPLATES_FILE: &str = "custom_templates.json";
+pub const PROJECT_FILE: &str = "project.json";
+pub const ASSETS_DIR: &str = "assets";
+pub const EXPORTS_DIR: &str = "exports";
+pub const SNAPSHOTS_DIR: &str = ".snapshots";
+
+#[derive(Debug, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AppSettings {
+    pub last_project_dir: Option<String>,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ImportedMarkdownFile {
+    pub file_name: String,
+    pub content: String,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SaveAssetResult {
+    pub asset_path: String,
+    pub full_path: String,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ExportResult {
+    pub export_dir: String,
+    pub written: Vec<String>,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SnapshotEntry {
+    pub file_name: String,
+    pub label: String,
+    pub created_at_ms: u128,
+    pub size_bytes: u64,
+}
+
+pub fn unix_ms_now() -> u128 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_millis())
+        .unwrap_or(0)
+}
+
+pub fn sanitize_filename(name: &str) -> String {
+    let raw = Path::new(name)
+        .file_name()
+        .and_then(|s| s.to_str())
+        .unwrap_or("asset.png");
+    let cleaned: String = raw
+        .chars()
+        .map(|c| match c {
+            '<' | '>' | ':' | '"' | '/' | '\\' | '|' | '?' | '*' => '_',
+            c if c.is_control() => '_',
+            _ => c,
+        })
+        .collect();
+    let trimmed = cleaned.trim().trim_matches('.');
+    if trimmed.is_empty() {
+        return "asset.png".to_string();
+    }
+    let stem_upper = Path::new(trimmed)
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .unwrap_or("")
+        .to_ascii_uppercase();
+    let is_windows_reserved = matches!(
+        stem_upper.as_str(),
+        "CON"
+            | "PRN"
+            | "AUX"
+            | "NUL"
+            | "COM1"
+            | "COM2"
+            | "COM3"
+            | "COM4"
+            | "COM5"
+            | "COM6"
+            | "COM7"
+            | "COM8"
+            | "COM9"
+            | "LPT1"
+            | "LPT2"
+            | "LPT3"
+            | "LPT4"
+            | "LPT5"
+            | "LPT6"
+            | "LPT7"
+            | "LPT8"
+            | "LPT9"
+    );
+    if is_windows_reserved {
+        format!("_{trimmed}")
+    } else {
+        trimmed.to_string()
+    }
+}
+
+pub fn sanitize_label(label: &str) -> String {
+    let cleaned: String = label
+        .chars()
+        .map(|c| {
+            if c.is_alphanumeric() || c == '-' || c == '_' || ('\u{4e00}'..='\u{9fff}').contains(&c)
+            {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect();
+    let trimmed = cleaned.trim_matches('_');
+    if trimmed.is_empty() {
+        "snapshot".to_string()
+    } else {
+        trimmed.chars().take(48).collect()
+    }
+}
+
+pub fn resolve_safe_relative(base_dir: &Path, rel_path: &str) -> Result<PathBuf, String> {
+    let candidate = Path::new(rel_path);
+    if candidate.is_absolute() {
+        return Err(format!("不允许绝对路径: {rel_path}"));
+    }
+    let mut joined = base_dir.to_path_buf();
+    let mut has_normal = false;
+    for comp in candidate.components() {
+        match comp {
+            Component::Normal(part) => {
+                joined.push(part);
+                has_normal = true;
+            }
+            Component::CurDir => {}
+            Component::ParentDir | Component::RootDir | Component::Prefix(_) => {
+                return Err(format!("检测到非法路径跳转: {rel_path}"));
+            }
+        }
+    }
+    if !has_normal {
+        return Err("相对路径不能为空".to_string());
+    }
+    if base_dir.exists() {
+        let canon_base = base_dir
+            .canonicalize()
+            .map_err(|e| format!("无法规范化基准目录: {e}"))?;
+        let mut check = joined.as_path();
+        while !check.exists() {
+            if let Some(parent) = check.parent() {
+                check = parent;
+            } else {
+                break;
+            }
+        }
+        if check.exists() {
+            let canon_existing = check
+                .canonicalize()
+                .map_err(|e| format!("无法校验目标路径: {e}"))?;
+            if !canon_existing.starts_with(&canon_base) {
+                return Err(format!("目标路径超出允许目录: {rel_path}"));
+            }
+        }
+    }
+    Ok(joined)
+}
+
+fn strip_data_url_prefix(input: &str) -> &str {
+    if let Some(pos) = input.find(";base64,") {
+        &input[pos + ";base64,".len()..]
+    } else if let Some(rest) = input.strip_prefix("data:") {
+        if let Some(comma) = rest.find(',') {
+            &rest[comma + 1..]
+        } else {
+            input
+        }
+    } else {
+        input
+    }
+}
+
+pub fn decode_base64_image(data_url_or_base64: &str) -> Result<Vec<u8>, String> {
+    let payload: String = strip_data_url_prefix(data_url_or_base64)
+        .chars()
+        .filter(|c| !c.is_whitespace())
+        .collect();
+    BASE64_STANDARD
+        .decode(payload.as_bytes())
+        .map_err(|e| format!("图片 Base64 解码失败: {e}"))
+}
+
+pub fn atomic_write_bytes(target: &Path, bytes: &[u8]) -> Result<(), String> {
+    let parent = target
+        .parent()
+        .ok_or_else(|| "目标路径缺少父目录".to_string())?;
+    fs::create_dir_all(parent).map_err(|e| format!("创建目录失败: {e}"))?;
+    let tmp_name = format!(
+        ".{}.{}.tmp",
+        target
+            .file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or("file"),
+        unix_ms_now()
+    );
+    let tmp_path = parent.join(tmp_name);
+    fs::write(&tmp_path, bytes).map_err(|e| format!("写入临时文件失败: {e}"))?;
+    if let Err(err) = fs::rename(&tmp_path, target) {
+        if target.exists() {
+            let _ = fs::remove_file(target);
+            fs::rename(&tmp_path, target).map_err(|e| {
+                let _ = fs::remove_file(&tmp_path);
+                format!("替换目标文件失败: {e} ({err})")
+            })?;
+        } else {
+            let _ = fs::remove_file(&tmp_path);
+            return Err(format!("移动临时文件失败: {err}"));
+        }
+    }
+    Ok(())
+}
+
+pub fn atomic_write_text(target: &Path, content: &str) -> Result<(), String> {
+    atomic_write_bytes(target, content.as_bytes())
+}
+
+pub fn config_file_path(app: &AppHandle, file_name: &str) -> Result<PathBuf, String> {
+    let dir = app
+        .path()
+        .app_config_dir()
+        .map_err(|e| format!("获取应用配置目录失败: {e}"))?;
+    Ok(dir.join(file_name))
+}
+
+pub fn load_settings(app: &AppHandle) -> AppSettings {
+    let Ok(path) = config_file_path(app, SETTINGS_FILE) else {
+        return AppSettings::default();
+    };
+    fs::read_to_string(path)
+        .ok()
+        .and_then(|s| serde_json::from_str::<AppSettings>(&s).ok())
+        .unwrap_or_default()
+}
+
+pub fn save_last_dir(app: &AppHandle, dir_path: &str) {
+    if let Ok(path) = config_file_path(app, SETTINGS_FILE) {
+        let settings = AppSettings {
+            last_project_dir: Some(dir_path.to_string()),
+        };
+        if let Ok(json) = serde_json::to_string_pretty(&settings) {
+            let _ = atomic_write_text(&path, &json);
+        }
+    }
+}
+
+pub fn allow_project_scope(app: &AppHandle, dir_path: &Path) -> Result<(), String> {
+    app.asset_protocol_scope()
+        .allow_directory(dir_path, true)
+        .map_err(|e| format!("注册本地资源访问权限失败: {e}"))
+}
+
+pub fn write_asset_to_dir(
+    dir_path: &Path,
+    filename: &str,
+    base64_data: &str,
+) -> Result<(String, PathBuf), String> {
+    let assets_dir = dir_path.join(ASSETS_DIR);
+    fs::create_dir_all(&assets_dir).map_err(|e| format!("创建 assets 目录失败: {e}"))?;
+
+    let bytes = decode_base64_image(base64_data)?;
+    let safe_name = sanitize_filename(filename);
+    let mut final_name = safe_name.clone();
+    let mut target = assets_dir.join(&final_name);
+
+    if target.exists() {
+        let existing = fs::read(&target).ok();
+        if existing.as_deref() != Some(bytes.as_slice()) {
+            let stem = Path::new(&safe_name)
+                .file_stem()
+                .and_then(|s| s.to_str())
+                .unwrap_or("asset");
+            let ext = Path::new(&safe_name)
+                .extension()
+                .and_then(|s| s.to_str())
+                .unwrap_or("");
+            final_name = if ext.is_empty() {
+                format!("{stem}_{}", unix_ms_now())
+            } else {
+                format!("{stem}_{}.{ext}", unix_ms_now())
+            };
+            target = assets_dir.join(&final_name);
+        }
+    }
+
+    if !target.exists() {
+        atomic_write_bytes(&target, &bytes)?;
+    }
+    Ok((format!("{ASSETS_DIR}/{final_name}"), target))
+}
+
+pub fn write_exports_to_dir(
+    dir_path: &Path,
+    files_map: &HashMap<String, String>,
+) -> Result<ExportResult, String> {
+    let export_dir = dir_path.join(EXPORTS_DIR);
+    fs::create_dir_all(&export_dir).map_err(|e| format!("创建 exports 目录失败: {e}"))?;
+    let mut written = Vec::with_capacity(files_map.len());
+    for (rel_name, content) in files_map {
+        let target = resolve_safe_relative(&export_dir, rel_name)?;
+        atomic_write_text(&target, content)?;
+        written.push(target.to_string_lossy().to_string());
+    }
+    written.sort();
+    Ok(ExportResult {
+        export_dir: export_dir.to_string_lossy().to_string(),
+        written,
+    })
+}
+
+pub fn write_snapshot_to_dir(
+    dir_path: &Path,
+    label: &str,
+    json_string: &str,
+) -> Result<SnapshotEntry, String> {
+    let snap_dir = dir_path.join(SNAPSHOTS_DIR);
+    fs::create_dir_all(&snap_dir).map_err(|e| format!("创建快照目录失败: {e}"))?;
+    let ts = unix_ms_now();
+    let safe_label = sanitize_label(label);
+    let file_name = format!("{ts}__{safe_label}.json");
+    let target = snap_dir.join(&file_name);
+    atomic_write_text(&target, json_string)?;
+    Ok(SnapshotEntry {
+        file_name,
+        label: safe_label,
+        created_at_ms: ts,
+        size_bytes: json_string.len() as u64,
+    })
+}
+
+pub fn list_snapshots_in_dir(dir_path: &Path) -> Result<Vec<SnapshotEntry>, String> {
+    let snap_dir = dir_path.join(SNAPSHOTS_DIR);
+    if !snap_dir.exists() {
+        return Ok(Vec::new());
+    }
+    let mut entries = Vec::new();
+    for item in fs::read_dir(&snap_dir).map_err(|e| format!("读取快照目录失败: {e}"))? {
+        let item = item.map_err(|e| format!("读取快照项失败: {e}"))?;
+        let path = item.path();
+        if path.extension().and_then(|s| s.to_str()) != Some("json") {
+            continue;
+        }
+        let file_name = item.file_name().to_string_lossy().to_string();
+        let meta = item.metadata().ok();
+        let size_bytes = meta.map(|m| m.len()).unwrap_or(0);
+        let stem = path
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .unwrap_or(&file_name);
+        let (created_at_ms, label) = if let Some((ts_str, lbl)) = stem.split_once("__") {
+            (ts_str.parse::<u128>().unwrap_or(0), lbl.to_string())
+        } else {
+            (0, stem.to_string())
+        };
+        entries.push(SnapshotEntry {
+            file_name,
+            label,
+            created_at_ms,
+            size_bytes,
+        });
+    }
+    entries.sort_by(|a, b| b.created_at_ms.cmp(&a.created_at_ms));
+    Ok(entries)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn temp_test_dir(tag: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("koka_nodemap_test_{tag}_{}", unix_ms_now()));
+        fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn sanitize_filename_blocks_traversal_and_invalid_chars() {
+        assert_eq!(sanitize_filename("../evil:a*b?.png"), "evil_a_b_.png");
+        assert_eq!(sanitize_filename(".."), "asset.png");
+        assert_eq!(sanitize_filename("   "), "asset.png");
+        assert_eq!(sanitize_filename("CON.png"), "_CON.png");
+        assert_eq!(sanitize_filename("hero_ref.webp"), "hero_ref.webp");
+    }
+
+    #[test]
+    fn resolve_safe_relative_rejects_escape() {
+        let base = temp_test_dir("safe");
+        assert!(resolve_safe_relative(&base, "../secret.md").is_err());
+        assert!(resolve_safe_relative(&base, "sub/../../secret.md").is_err());
+        assert!(resolve_safe_relative(&base, "INDEX.md").is_ok());
+        assert!(resolve_safe_relative(&base, "nested/doc.md").is_ok());
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn decode_svg_and_png_data_urls() {
+        let svg_raw = "<svg></svg>";
+        let svg_b64 = BASE64_STANDARD.encode(svg_raw.as_bytes());
+        let url = format!("data:image/svg+xml;base64,{svg_b64}");
+        assert_eq!(decode_base64_image(&url).unwrap(), svg_raw.as_bytes());
+
+        let png_b64 = BASE64_STANDARD.encode(b"fake-png");
+        let url2 = format!("data:image/png;base64,{png_b64}");
+        assert_eq!(decode_base64_image(&url2).unwrap(), b"fake-png");
+    }
+
+    #[test]
+    fn asset_write_dedup_and_rename_on_collision() {
+        let base = temp_test_dir("asset");
+        let b1 = format!("data:image/png;base64,{}", BASE64_STANDARD.encode(b"same"));
+        let b2 = format!("data:image/png;base64,{}", BASE64_STANDARD.encode(b"diff"));
+        let (rel1, _) = write_asset_to_dir(&base, "shot.png", &b1).unwrap();
+        let (rel_same, _) = write_asset_to_dir(&base, "shot.png", &b1).unwrap();
+        let (rel_diff, _) = write_asset_to_dir(&base, "shot.png", &b2).unwrap();
+        assert_eq!(rel1, "assets/shot.png");
+        assert_eq!(rel_same, "assets/shot.png");
+        assert_ne!(rel_diff, "assets/shot.png");
+        assert!(base.join(&rel_diff).exists());
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn exports_and_snapshots_roundtrip() {
+        let base = temp_test_dir("io");
+        let mut files = HashMap::new();
+        files.insert("INDEX.md".to_string(), "# Index".to_string());
+        let res = write_exports_to_dir(&base, &files).unwrap();
+        assert_eq!(res.written.len(), 1);
+        assert_eq!(
+            fs::read_to_string(base.join("exports").join("INDEX.md")).unwrap(),
+            "# Index"
+        );
+
+        let mut bad = HashMap::new();
+        bad.insert("../escape.md".to_string(), "nope".to_string());
+        assert!(write_exports_to_dir(&base, &bad).is_err());
+
+        let snap = write_snapshot_to_dir(&base, "v1.6_里程碑", "{\"ok\":true}").unwrap();
+        let list = list_snapshots_in_dir(&base).unwrap();
+        assert_eq!(list.len(), 1);
+        assert_eq!(list[0].file_name, snap.file_name);
+        let _ = fs::remove_dir_all(&base);
+    }
+}

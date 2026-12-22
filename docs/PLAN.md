@@ -77,16 +77,22 @@
 - 优化 `vite.config.ts` 函数式 `manualChunks` 拆分 `react-vendor` / `graph-vendor` / `icons-vendor`，消除 >500 kB 构建警告。
 - 修复 `1024×680` 窄屏同时开启分屏与推演时的浮层遮挡（`WalkthroughOverlay` 锚定画布内底部并优化侧栏响应宽度）。
 
-### 后续演进建议（v1.6+）
-- 优化智能助手 `create_nodes` 未指定 `auto_layout` 时的默认落点避让，防止新节点叠放在已有节点下方。
-- 完成真实桌面窗口交互验收（`npm run tauri:dev`）：原生目录选择、`assets/` 归档与重启后 `convertFileSrc` 回显、`exports/` 与 `.snapshots/` 读写、`pick_markdown_files` 多选、跨项目 `custom_templates.json` 持久化。
-- 使用真实本地/在线端点（Ollama / LM Studio / OpenAI 兼容 / DeepSeek）验证 Rust `reqwest` 代理、模型列表拉取与 SSE 流式传输。
-- 按需在开发机安装 `clippy`（`rustup component add clippy`）补齐 Rust 静态检查。
-- 视 Demo 验收结果推进跨画布直连线，随后执行 `npm run tauri:build` 产出 Windows 正式安装包并验收原生任务栏图标。
+### v1.6（已完成）：工程模块化、安全性、体验打磨与前端单测
+- Rust 后端拆分为 `fs_ops.rs` / `ai_proxy.rs` / `lib.rs`（244 行）；通过 `AiRuntimeState` 复用 `reqwest::Client` 单例连接池，并实现 `cancel_ai_stream` 真正中止后端 SSE 拉流。
+- 收紧 `tauri.conf.json` 生产 `csp`（`connect-src 'self' ipc: http://ipc.localhost`）并新增 `devCsp` 放行 Vite HMR。
+- `canvasAgent.ts` 新增 `findFreeNodePosition` 避让落点算法；修复 `GlobalTableView` 标题/类型列宽截断；拉宽初始骨架节点间距消除连线标签挤压。
+- `useProjectStore.ts` 切换 `structuredClone`，抽离 `src/hooks/useAutoSave.ts`；接入 Vitest 并新增 3 套核心单元测试（7/7 通过）。
+
+### 后续演进建议（v1.7+）
+- 完成真实桌面窗口交互验收（`npm run tauri:dev`）：原生目录选择、`assets/` 归档与重启后 `convertFileSrc` 回显、`exports/` 与 `.snapshots/` 读写、`pick_markdown_files` 多选、跨项目 `custom_templates.json` 持久化、生产 CSP 实测。
+- 使用真实本地/在线端点（Ollama / LM Studio / OpenAI 兼容 / DeepSeek）验证 Rust `reqwest` 代理、模型列表拉取、SSE 流式传输与中途取消。
+- 继续瘦身大文件（`App.tsx` 1100 行、`useProjectStore.ts` 899 行、`canvasAgent.ts` 768 行、`InspectorPanel.tsx` 625 行），并将剩余 3 处 `JSON.parse(JSON.stringify)`（`fsAdapter.ts`、`canvasAgent.ts`、`templateStore.ts`）统一到 `structuredClone`。
+- 补齐 `rustup component add clippy` 与 GitHub Actions CI（`npm test` + `npm run build` + `cargo test`）。
+- 视 Demo 验收结果推进跨画布直连线、组件级测试，最后执行 `npm run tauri:build` 产出 Windows 正式安装包并验收原生任务栏图标。
 
 ## 5. 换设备交接检查表
 
-- **仓库基线**：`https://github.com/Ri1035/game-canvas.git`，分支 `main`，代码标签 `v1.5`。
-- **已验证（本地）**：`npm run build`（`tsc && vite build`，0 警告）、`cargo test --manifest-path src-tauri/Cargo.toml`（7/7 通过，0 警告）、`cargo build`（0 警告）、`ego-browser` 端到端核查（`1024×680` 窄屏分屏+推演无重叠、初始无误报未保存、自动保存与重载回显、本地 mock SSE 中文跨字节分片流式渲染 + 补丁应用 + 单步撤销）。
-- **未在当前环境验收**：桌面壳交互实测（`tauri:dev`）、安装包构建（`tauri:build`）、真实模型接口联调、`cargo clippy`。
+- **仓库基线**：`https://github.com/Ri1035/game-canvas.git`，分支 `main`，代码标签 `v1.6`。
+- **已验证（本地）**：`npm test`（Vitest 3 文件 / 7 项通过）、`npm run build`（`tsc && vite build`，0 警告）、`cargo test --manifest-path src-tauri/Cargo.toml`（8/8 通过，0 警告）、`cargo build`（0 警告）、`ego-browser` 视觉核查（`1440×900` 骨架间距与全局总表列宽无截断）、全仓密钥/水印/旧名扫描。
+- **未在当前环境验收**：桌面壳交互实测（`tauri:dev` 及生产 CSP 校验）、安装包构建（`tauri:build`）、真实模型接口联调、`cargo clippy`、CI 工作流。
 - **仓库外需单独备份/重配**：`%APPDATA%\com.ri1035.koka.nodemap\`（`settings.json`、`ai_settings.json`、`custom_templates.json`）及用户游戏设定项目目录（`project.json`、`assets/`、`exports/`、`.snapshots/`）。

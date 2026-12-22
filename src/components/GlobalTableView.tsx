@@ -181,13 +181,13 @@ export const GlobalTableView: React.FC<GlobalTableViewProps> = ({
                 <th className="w-10 px-3 py-2.5 border-b border-slate-200 dark:border-slate-800">
                   <input type="checkbox" onChange={toggleAllVisible} checked={rows.some(r => !r.isPortal) && rows.filter(r => !r.isPortal).every(r => selectedKeys.has(r.key))} />
                 </th>
-                <th className="px-3 py-2.5 border-b border-slate-200 dark:border-slate-800 w-28">短 ID</th>
-                <th className="px-3 py-2.5 border-b border-slate-200 dark:border-slate-800">节点标题</th>
-                <th className="px-3 py-2.5 border-b border-slate-200 dark:border-slate-800 w-44">类型</th>
-                <th className="px-3 py-2.5 border-b border-slate-200 dark:border-slate-800 w-36">开发状态</th>
-                <th className="px-3 py-2.5 border-b border-slate-200 dark:border-slate-800 w-44">所属画布</th>
-                <th className="px-3 py-2.5 border-b border-slate-200 dark:border-slate-800 w-48 whitespace-nowrap">内容块 / 连线</th>
-                <th className="px-3 py-2.5 border-b border-slate-200 dark:border-slate-800 w-28 text-right">操作</th>
+                <th className="px-3 py-2.5 border-b border-slate-200 dark:border-slate-800 w-24 whitespace-nowrap">短 ID</th>
+                <th className="px-3 py-2.5 border-b border-slate-200 dark:border-slate-800 min-w-[240px]">节点标题</th>
+                <th className="px-3 py-2.5 border-b border-slate-200 dark:border-slate-800 w-44 whitespace-nowrap">类型</th>
+                <th className="px-3 py-2.5 border-b border-slate-200 dark:border-slate-800 w-28 whitespace-nowrap">开发状态</th>
+                <th className="px-3 py-2.5 border-b border-slate-200 dark:border-slate-800 w-40 whitespace-nowrap">所属画布</th>
+                <th className="px-3 py-2.5 border-b border-slate-200 dark:border-slate-800 w-44 whitespace-nowrap">内容块 / 连线</th>
+                <th className="px-3 py-2.5 border-b border-slate-200 dark:border-slate-800 w-24 text-right whitespace-nowrap">操作</th>
               </tr>
             </thead>
             <tbody>
@@ -228,7 +228,7 @@ export const GlobalTableView: React.FC<GlobalTableViewProps> = ({
                           type="text"
                           value={row.title}
                           onChange={e => updateNodeInCanvas(row.canvasId, row.nodeId, { title: e.target.value })}
-                          className="w-full bg-transparent px-1 py-0.5 rounded focus:bg-indigo-500/10 focus:outline-none text-slate-800 dark:text-slate-100"
+                          className="w-full min-w-[200px] bg-transparent px-1.5 py-0.5 rounded focus:bg-indigo-500/10 focus:outline-none text-slate-800 dark:text-slate-100"
                         />
                       )}
                     </td>

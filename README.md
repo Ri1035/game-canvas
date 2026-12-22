@@ -9,7 +9,7 @@
 透明本地文件夹存储 · Markdown 双向同步 · 内置 SSE 流式智能助手 · 天然兼容 Git
 
 <p>
-  <a href="https://github.com/Ri1035/game-canvas/releases/tag/v1.5"><img src="https://img.shields.io/badge/版本-v1.5-6366f1?style=flat-square" alt="版本 v1.5" /></a>
+  <a href="https://github.com/Ri1035/game-canvas/releases/tag/v1.6"><img src="https://img.shields.io/badge/版本-v1.6-6366f1?style=flat-square" alt="版本 v1.6" /></a>
   <img src="https://img.shields.io/badge/Tauri-v2-24C8DB?style=flat-square&logo=tauri&logoColor=white" alt="Tauri v2" />
   <img src="https://img.shields.io/badge/Rust-2021-DEA584?style=flat-square&logo=rust&logoColor=black" alt="Rust" />
   <img src="https://img.shields.io/badge/React-18-61DAFB?style=flat-square&logo=react&logoColor=black" alt="React 18" />
@@ -58,11 +58,11 @@
 flowchart LR
     UI["React 18 + TypeScript + @xyflow/react"] --> Store["Zustand 状态与单步撤销栈"]
     Store --> Adapter["fsAdapter.ts 双模式适配层"]
-    Adapter -->|"桌面模式"| Tauri["Tauri v2 Rust 后端 (lib.rs)"]
+    Adapter -->|"桌面模式"| Tauri["Tauri v2 Rust 后端 (fs_ops / ai_proxy / lib)"]
     Adapter -->|"浏览器预览"| LocalStorage["localStorage 兜底"]
     Tauri --> ProjectDir["透明本地项目目录 (project.json / assets / exports / .snapshots)"]
     Tauri --> AppConfig["独立应用配置 (settings / ai_settings / custom_templates)"]
-    Tauri -->|"reqwest + Channel SSE"| LLM["Ollama / LM Studio / OpenAI 兼容 / DeepSeek"]
+    Tauri -->|"reqwest 单例池 + Channel SSE"| LLM["Ollama / LM Studio / OpenAI 兼容 / DeepSeek"]
 ```
 
 - **安全隔离**：API Key 仅保存在系统应用配置目录的 `ai_settings.json` 中，绝不写入 `project.json` 或 Git 仓库。
@@ -117,7 +117,8 @@ npm run tauri:dev
 # 3. 或仅启动浏览器预览模式（localStorage 兜底）
 npm run dev
 
-# 4. 构建与测试检查
+# 4. 测试与构建检查
+npm test
 npm run build
 cargo test --manifest-path src-tauri/Cargo.toml
 
@@ -128,7 +129,7 @@ npm run tauri:build
 <details>
 <summary><b>换设备接手清单（点击展开）</b></summary>
 
-- **仓库基线**：`https://github.com/Ri1035/game-canvas.git`（分支 `main`，最新代码标签 `v1.5`）。
+- **仓库基线**：`https://github.com/Ri1035/game-canvas.git`（分支 `main`，最新代码标签 `v1.6`）。
 - **不会随 Git 同步、需单独迁移或重配的本地数据**：
   - 桌面端配置目录 `%APPDATA%\com.ri1035.koka.nodemap\`（`app_config_dir()`）：`settings.json`（上次项目目录）、`ai_settings.json`（模型地址与 API Key）、`custom_templates.json`（跨项目自定义节点模版）。
   - 你的游戏设定项目目录：`project.json`、`assets/`、`exports/`、`.snapshots/`。
@@ -142,21 +143,23 @@ npm run tauri:build
 ## 代码结构
 
 ```text
-├── src-tauri/                         # Tauri v2 Rust 后端（原子读写、安全路径校验、asset 协议、快照、SSE 代理）
+├── src-tauri/src/                     # Tauri v2 Rust 后端（lib.rs 注册 / fs_ops.rs 安全 IO / ai_proxy.rs SSE 代理）
 ├── src/
 │   ├── adapters/fsAdapter.ts          # 桌面壳（Tauri v2）/ 浏览器预览双模式适配层
+│   ├── hooks/useAutoSave.ts           # 节流自动保存 Hook
 │   ├── types/schema.ts                # 节点、内容块、端口、连线与项目数据结构
 │   ├── templates/starterTemplates.ts  # 初始项目骨架与节点快捷模版
 │   ├── store/useProjectStore.ts       # Zustand 状态与单步撤销历史栈
 │   ├── services/
 │   │   ├── aiClient.ts                # OpenAI 兼容 / Ollama / LM Studio 客户端与流式接口
-│   │   ├── canvasAgent.ts             # 画布补丁协议、静态体检与 TASK_PROMPT 导出
+│   │   ├── canvasAgent.ts             # 画布补丁协议、空位避让、静态体检与 TASK_PROMPT 导出
 │   │   └── templateStore.ts           # 自定义节点模版构造（自动剥离图片块）
 │   ├── utils/
 │   │   ├── markdownExporter.ts        # Markdown + Mermaid + CHANGES 导出器
 │   │   ├── markdownImporter.ts        # Markdown 反向解析与增量同步
 │   │   ├── autoLayout.ts              # 基于 @dagrejs/dagre 的自动分层排版
 │   │   └── graphAnalysis.ts           # 多视角滤镜与上下游 BFS 影响链分析
+│   ├── __tests__/                     # Vitest 单元测试
 │   └── components/                    # 画布节点、宽屏表格、检查器、流式助手、总表视图、审阅与弹窗
 ├── docs/
 │   ├── PLAN.md                        # 产品规则、架构选型与迭代路线图
@@ -178,7 +181,8 @@ npm run tauri:build
 | `v1.3` | 已完成 | 更名「节点地图-KOKA」与定制图标、全局总表、列类型、`@引用` 与跨画布代理节点 |
 | `v1.4` | 已完成 | 全面审查修复 10 项隐患；多视角滤镜、Trace、Pin、分屏、流程推演与实时体检 |
 | `v1.5` | 已完成 | SSE 流式对话输出、节流自动保存、Vite 6 分包优化与窄屏推演浮层修复 |
-| `v1.6+` | 规划中 | 智能补丁避让落点、桌面端真机交互验收、跨画布直连线、安装包打包 |
+| `v1.6` | 已完成 | Rust 模块化与单例连接池、SSE 后端取消、CSP 收紧、节点避让落点、Vitest 单测与表格/骨架排版修复 |
+| `v1.7+` | 规划中 | 桌面端真机交互验收、真实模型联调、`App.tsx`/`Store` 进一步拆分、跨画布直连线、CI 与安装包打包 |
 
 详细记录见 [CHANGELOG.md](CHANGELOG.md) 与 [docs/PLAN.md](docs/PLAN.md)。
 
