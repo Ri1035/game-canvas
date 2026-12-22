@@ -91,16 +91,21 @@
 - 卡片内 Markdown 渲染支持 `**加粗**`、`` `code` `` 与可点击 `@引用` 跨画布跳转；节点支持 `locked` 红线锁并在补丁引擎中受保护；`GlobalTableView` 放宽 `短 ID` 至 `w-32 whitespace-nowrap` 消除折行。
 - 抽离共用 `src/utils/clone.ts` 消除剩余 `JSON.parse(JSON.stringify)`；Vitest 扩展至 **4 文件 / 13 项全通**。
 
-### 后续演进建议（v1.8+）
-- 细化 `markdownImporter.ts` 标题推断优先级（先匹配标题关键词再回退正文，并将 `【规格 · 待实现】` 归为 `finalized`），并在 `GlobalTableView` 中展示红线锁角标。
+### v1.8（已完成 · 未发行，待用户确认后打标发行）：分类精度修复、总表红线筛选排序与快捷键抽离
+- 修复 `markdownImporter.ts` 无锚点拆卡优先级（先标题关键词再回退正文，并将 `【规格 · 待实现】`/`【规格 · 目标】` 识别为 `finalized`）。
+- `GlobalTableView.tsx` 新增红线角标、「仅红线」筛选、行内锁定开关与 4 列排序。
+- 抽离 `src/hooks/useCanvasShortcuts.ts`；新增 `storeAndTsv.test.ts` 与标题优先级回归测试（Vitest 共 **5 文件 / 17 项通过**）。
+
+### 后续演进建议（v1.9+）
+- 按明确约定：**不接入 CI，未经用户指令不创建发行标签 / Release / 安装包**。
 - 完成真实桌面窗口交互验收（`npm run tauri:dev`）：原生目录选择、`assets/` 归档与重启后 `convertFileSrc` 回显、`exports/` 与 `.snapshots/` 读写、`pick_markdown_files` 多选、跨项目 `custom_templates.json` 持久化、生产 CSP 实测。
 - 使用真实本地/在线端点（Ollama / LM Studio / OpenAI 兼容 / DeepSeek）验证 Rust `reqwest` 代理、模型列表拉取、SSE 流式传输与中途取消。
-- 继续瘦身大文件（`App.tsx` / `useProjectStore.ts` / `canvasAgent.ts` / `InspectorPanel.tsx`），补齐 `cargo clippy` 与 GitHub Actions CI（`npm test` + `npm run build` + `cargo test`）。
-- 视 Demo 验收结果推进跨画布直连线、组件级测试，最后执行 `npm run tauri:build` 产出 Windows 正式安装包并验收原生任务栏图标。
+- 视需要继续瘦身大文件（`App.tsx` / `useProjectStore.ts` / `canvasAgent.ts` / `InspectorPanel.tsx`）、跨画布直连线或 `cargo clippy` 检查。
+- 待用户指令「发行」后再打标签、发布 GitHub Release 并执行 `npm run tauri:build` 正式打包。
 
 ## 5. 换设备交接检查表
 
-- **仓库基线**：`https://github.com/Ri1035/game-canvas.git`，分支 `main`，代码标签 `v1.7`。
-- **已验证（本地）**：`npm test`（Vitest 4 文件 / 13 项通过）、`npm run build`（`tsc && vite build`，0 警告）、`cargo test --manifest-path src-tauri/Cargo.toml`（8/8 通过，0 警告）、`cargo build`（0 警告）、`antagon-vs` 只读基准全流程（MD 拆卡、7 份 JSON 无损往返、`TASK_PROMPT` 展开、红线徽章、`@DATA-03` 跨画布跳转、`PTR-DATA-03` 单行显示）、全仓密钥/水印/旧名扫描。
-- **未在当前环境验收**：桌面壳交互实测（`tauri:dev` 及生产 CSP 校验）、安装包构建（`tauri:build`）、真实模型接口联调、`cargo clippy`、CI 工作流。
+- **仓库基线**：`https://github.com/Ri1035/game-canvas.git`，分支 `main`，开发版 `v1.8`（已发行标签 `v1.7`）。
+- **已验证（本地）**：`npm test`（Vitest 5 文件 / 17 项通过）、`npm run build`（`tsc && vite build`，0 警告）、`cargo test --manifest-path src-tauri/Cargo.toml`（8/8 通过，0 警告）、`cargo build`（0 警告）、`antagon-vs` 只读基准复测（`03_战斗系统规格.md` 全项精准分类）、`ego-browser` 总表「仅红线」筛选与排序核查。
+- **未在当前环境验收**：桌面壳交互实测（`tauri:dev` 及生产 CSP 校验）、安装包构建（`tauri:build`）、真实模型接口联调、`cargo clippy`。
 - **仓库外需单独备份/重配**：`%APPDATA%\com.ri1035.koka.nodemap\`（`settings.json`、`ai_settings.json`、`custom_templates.json`）及用户游戏设定项目目录（`project.json`、`assets/`、`exports/`、`.snapshots/`）。

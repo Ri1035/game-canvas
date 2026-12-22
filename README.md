@@ -9,7 +9,7 @@
 透明本地文件夹存储 · Markdown 双向同步 · 内置 SSE 流式智能助手 · 天然兼容 Git
 
 <p>
-  <a href="https://github.com/Ri1035/game-canvas/releases/tag/v1.7"><img src="https://img.shields.io/badge/版本-v1.7-6366f1?style=flat-square" alt="版本 v1.7" /></a>
+  <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/版本-v1.8-6366f1?style=flat-square" alt="版本 v1.8" /></a>
   <img src="https://img.shields.io/badge/Tauri-v2-24C8DB?style=flat-square&logo=tauri&logoColor=white" alt="Tauri v2" />
   <img src="https://img.shields.io/badge/Rust-2021-DEA584?style=flat-square&logo=rust&logoColor=black" alt="Rust" />
   <img src="https://img.shields.io/badge/React-18-61DAFB?style=flat-square&logo=react&logoColor=black" alt="React 18" />
@@ -43,7 +43,7 @@
 | **多画布与自由块** | 左侧目录树管理多张独立画布（新建 / 双击重命名 / 删除 / 自动居中）；内置 `FLOW / UI / MECH / CHAR / DATA / LORE / LVL / QST / VFX / NOTE` 10 类节点与 5 态开发徽章，单节点内自由混排 **Markdown 文本**、**表格**、**图片** |
 | **高效连线与排版** | 默认左右通用口 + 自定义具名输入/输出口；拖线到空白处松手速建节点并连线；空白处 `Ctrl+V` 智能粘贴（图片 / TSV 表格 / 文本）；Dagre 一键分层自动布局（单步 `Ctrl+Z` 撤回） |
 | **宽屏表格与 `@引用`** | 卡片预览前 4 行，双击开启宽屏编辑器；支持 **Excel / WPS / 飞书 `Ctrl+V` 粘贴**（保留空列）、**JSON 数组 / CSV 导入与无损 JSON 导出**（保留嵌套数组/对象）、列类型（文本 / 数字 / 标签）、排序、筛选与 `@ID` / `@ID:ROW` 选择器（表格与 Markdown 正文内均可点击跨画布跳转） |
-| **全局总表与代理节点** | 顶部一键切换「画布 / 总表」，多条件筛选、行内直改属性、多选批量改状态；可将任意节点「发送到其他画布」创建实时同步代理（虚线镜像，双击回源，导出为 `PortalTo` 指针） |
+| **全局总表与代理节点** | 顶部一键切换「画布 / 总表」，多条件筛选（含**「仅红线」**）、列头排序、行内直改属性与锁定、多选批量改状态；可将任意节点「发送到其他画布」创建实时同步代理（虚线镜像，双击回源，导出为 `PortalTo` 指针） |
 | **图片本地归档规则** | 支持剪贴板粘贴与本地上传，桌面端自动落盘至 `assets/` 并经 Tauri asset 协议加载（不向 `project.json` 塞入 base64）；支持折叠与小/中/大尺寸切换；**图片本身及占位名均不随 Markdown 导出** |
 | **Markdown 双向同步** | 一键导出 `INDEX.md`（含 Mermaid 拓扑图）、分画布 `.md`（含 `<!-- node:ID -->` 锚点）与增量变更单 `CHANGES.md`；支持「导入 MD」锚点增量同步，未检测到锚点时自动按 `##` 二级标题拆卡导入（自动识别类型、状态与**红线规格锁**） |
 | **审阅与流程推演** | 多视角滤镜（全部 / 流程 / UI / 数值）、上下游影响链 **Trace**（快捷键 `T`）、悬浮钉选参考窗（Pin）、双画布对照分屏、**流程步进推演（Walkthrough）**，以及底部状态栏实时结构体检 |
@@ -129,7 +129,7 @@ npm run tauri:build
 <details>
 <summary><b>换设备接手清单（点击展开）</b></summary>
 
-- **仓库基线**：`https://github.com/Ri1035/game-canvas.git`（分支 `main`，最新代码标签 `v1.7`）。
+- **仓库基线**：`https://github.com/Ri1035/game-canvas.git`（分支 `main`，开发版 `v1.8`，已发行标签 `v1.7`）。
 - **不会随 Git 同步、需单独迁移或重配的本地数据**：
   - 桌面端配置目录 `%APPDATA%\com.ri1035.koka.nodemap\`（`app_config_dir()`）：`settings.json`（上次项目目录）、`ai_settings.json`（模型地址与 API Key）、`custom_templates.json`（跨项目自定义节点模版）。
   - 你的游戏设定项目目录：`project.json`、`assets/`、`exports/`、`.snapshots/`。
@@ -146,7 +146,9 @@ npm run tauri:build
 ├── src-tauri/src/                     # Tauri v2 Rust 后端（lib.rs 注册 / fs_ops.rs 安全 IO / ai_proxy.rs SSE 代理）
 ├── src/
 │   ├── adapters/fsAdapter.ts          # 桌面壳（Tauri v2）/ 浏览器预览双模式适配层
-│   ├── hooks/useAutoSave.ts           # 节流自动保存 Hook
+│   ├── hooks/
+│   │   ├── useAutoSave.ts             # 节流自动保存 Hook
+│   │   └── useCanvasShortcuts.ts      # 全局快捷键 Hook
 │   ├── types/schema.ts                # 节点、内容块、端口、连线与项目数据结构
 │   ├── templates/starterTemplates.ts  # 初始项目骨架与节点快捷模版
 │   ├── store/useProjectStore.ts       # Zustand 状态与单步撤销历史栈
@@ -182,8 +184,9 @@ npm run tauri:build
 | `v1.4` | 已完成 | 全面审查修复 10 项隐患；多视角滤镜、Trace、Pin、分屏、流程推演与实时体检 |
 | `v1.5` | 已完成 | SSE 流式对话输出、节流自动保存、Vite 6 分包优化与窄屏推演浮层修复 |
 | `v1.6` | 已完成 | Rust 模块化与单例连接池、SSE 后端取消、CSP 收紧、节点避让落点、Vitest 单测与表格/骨架排版修复 |
-| `v1.7` | 已完成 | 无锚点 MD 拆卡导入、JSON/CSV 表格往返、红线规格锁、MD 内联格式/`@引用`、`TASK_PROMPT` 展开代理与长代理 ID 修复 |
-| `v1.8+` | 规划中 | 桌面端真机验收、真实模型联调、CI 工作流、`App.tsx` 进一步拆分、跨画布直连线与安装包打包 |
+| `v1.7` | 已发行 | 无锚点 MD 拆卡导入、JSON/CSV 表格往返、红线规格锁、MD 内联格式/`@引用`、`TASK_PROMPT` 展开代理与长代理 ID 修复 |
+| `v1.8` | 开发中（未发行） | 标题分类/状态优先级修复、总表红线筛选/角标/行内锁/排序、`useCanvasShortcuts` 抽离与 Vitest 扩充至 17 项 |
+| `v1.9+` | 规划中 | 桌面端真机验收、真实模型联调、进一步拆分大文件、跨画布直连线；确认发行时再打包 |
 
 详细记录见 [CHANGELOG.md](CHANGELOG.md) 与 [docs/PLAN.md](docs/PLAN.md)。
 

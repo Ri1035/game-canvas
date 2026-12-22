@@ -135,4 +135,31 @@ describe('markdown export & import sync', () => {
     expect(parsed[1].status).toBe('in_progress');
     expect(parsed[2].category).toBe('note');
   });
+
+  it('prioritizes heading keywords over body text and classifies 【规格 · 待实现】 as finalized', () => {
+    const raw = [
+      '# 03 · 战斗系统规格（红线 · 不可私自降级）',
+      '',
+      '## 3. 单位状态机（7 态）【已实现】',
+      '英雄与敌人均受状态机约束。',
+      '',
+      '## 5. 技能系统（白名单）【规格 · 待实现】',
+      '角色施放数据表技能。',
+      '',
+      '## 6. AI（4 类）【部分已实现】',
+      '敌人按仇恨选择目标。',
+      '',
+      '## 10. 数据校验（5 规则）【规格 · 部分已实现】',
+      '坏数据大声失败。'
+    ].join('\n');
+
+    const parsed = parseMarkdownByHeadings(raw, '03_战斗系统规格.md');
+    expect(parsed[0].category).toBe('mechanic');
+    expect(parsed[0].status).toBe('done');
+    expect(parsed[1].category).toBe('mechanic');
+    expect(parsed[1].status).toBe('finalized');
+    expect(parsed[2].category).toBe('mechanic');
+    expect(parsed[2].status).toBe('in_progress');
+    expect(parsed[3].category).toBe('data_table');
+  });
 });

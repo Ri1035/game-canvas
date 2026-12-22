@@ -245,27 +245,35 @@ export function parseMarkdownToNodes(markdown: string, sourceFile = 'import.md')
   return nodes;
 }
 
-function inferCategoryFromHeading(heading: string, body: string): NodeCategory {
-  const text = `${heading} ${body.slice(0, 200)}`.toLowerCase();
+function matchCategoryText(raw: string): NodeCategory | null {
+  const text = raw.toLowerCase();
   if (/待办|清单|待拍板|开放项|todo|never/.test(text)) return 'note';
   if (/ui|hud|界面|弹窗|菜单|按钮/.test(text)) return 'ui';
   if (/世界观|主线|剧情|设定|故事|lore/.test(text)) return 'lore';
   if (/任务|对话|quest|支线/.test(text)) return 'quest';
   if (/关卡|地图|镜头|地形|波次|场景|level/.test(text)) return 'level';
-  if (/角色|英雄|敌人|npc|boss|阵营|阵容|character/.test(text)) return 'character';
   if (/特效|音效|像素|美术|素材|色板|视觉|vfx|audio/.test(text)) return 'vfx_audio';
+  if (/伤害|公式|仇恨|状态机|技能|暴击|buff|\bai\b|机制|战斗|mechanic/.test(text)) return 'mechanic';
   if (/数据|数值|表格|经济|货币|平衡|校验|json|data/.test(text)) return 'data_table';
   if (/流程|暂停|指令|队列|循环|分支|flow/.test(text)) return 'flow';
-  if (/伤害|公式|仇恨|状态机|技能|暴击|buff|ai|机制|战斗|mechanic/.test(text)) return 'mechanic';
-  return 'note';
+  if (/角色|英雄|敌人|npc|boss|阵营|阵容|character/.test(text)) return 'character';
+  return null;
+}
+
+function inferCategoryFromHeading(heading: string, body: string): NodeCategory {
+  return matchCategoryText(heading) ?? matchCategoryText(body.slice(0, 200)) ?? 'note';
+}
+
+function matchStatusText(sample: string): DevStatus | null {
+  if (/【部分已实现】|【开发中】/.test(sample)) return 'in_progress';
+  if (/【已实现】/.test(sample)) return 'done';
+  if (/【已定】|【已定稿】|【规格[^】]*】/.test(sample)) return 'finalized';
+  if (/【草案[^】]*】|【待拍板】/.test(sample)) return 'draft';
+  return null;
 }
 
 function inferStatusFromSection(heading: string, body: string): DevStatus {
-  const sample = `${heading}\n${body.slice(0, 120)}`;
-  if (/【已实现】/.test(sample)) return 'done';
-  if (/【部分已实现】|【开发中】/.test(sample)) return 'in_progress';
-  if (/【已定】|【已定稿】|【规格】/.test(sample)) return 'finalized';
-  return 'draft';
+  return matchStatusText(heading) ?? matchStatusText(body.slice(0, 140)) ?? 'draft';
 }
 
 /**

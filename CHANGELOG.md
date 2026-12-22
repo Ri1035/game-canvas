@@ -2,6 +2,21 @@
 
 版本号严格采用两段格式（逢 10 进 1）：`v1.0` → `v1.1` → … → `v1.9` → `v2.0`。
 
+## v1.8 (2026-12-22)（未发行，待确认后打标发行）
+
+### 修复
+- 修复 [src/utils/markdownImporter.ts](src/utils/markdownImporter.ts) 无锚点拆卡时正文关键词干扰标题类型判断及 `【规格 · 待实现】` 被误判为草稿的问题：改为**优先匹配标题关键词再回退正文**，并将 `【规格 · 待实现】`/`【规格 · 目标】` 识别为 `finalized`、`【部分已实现】` 识别为 `in_progress`（`antagon-vs` 的 `03_战斗系统规格.md` 中 `3. 单位状态机`、`5. 技能系统`、`6. AI` 均已精准归类）。
+
+### 新增
+- [src/components/GlobalTableView.tsx](src/components/GlobalTableView.tsx) 新增**红线规格角标**、顶部**「仅红线」快捷筛选**、行内一键锁定/解锁按钮，以及 `短 ID` / `节点标题` / `开发状态` / `所属画布` 列头排序。
+- 抽离 [src/hooks/useCanvasShortcuts.ts](src/hooks/useCanvasShortcuts.ts) 管理全局快捷键（`Esc`、`Ctrl+K`、`Ctrl+S`、`T`、`Ctrl+Z`、`Ctrl+Y`），进一步精简 `App.tsx`。
+
+### 测试
+- 新增 [src/__tests__/storeAndTsv.test.ts](src/__tests__/storeAndTsv.test.ts)（TSV 空列保留、`onConnect` 自环拦截与撤销选中清理），并在 [src/__tests__/markdownSync.test.ts](src/__tests__/markdownSync.test.ts) 补齐标题优先级与状态回归测试（Vitest 共 **5 文件 / 17 项全通**；Rust **8/8 全通**）。
+
+### 变更
+- 升级应用与项目数据版本至 `v1.8`（`Cargo.toml` / `package.json` 机器清单因工具链 SemVer 限制记为 `1.8.0`）。
+
 ## v1.7 (2026-12-22)
 
 基于真实 Godot 独立游戏项目（`antagon-vs`，只读基准）端到端实测暴露的 5 项短板完成定向升级：

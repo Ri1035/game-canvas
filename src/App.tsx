@@ -43,6 +43,7 @@ import {
 import { computeTraceSets, matchesPerspective, type PerspectiveFilter } from './utils/graphAnalysis';
 import { buildTaskPromptMarkdown, lintProject, type LintIssue } from './services/canvasAgent';
 import { useAutoSave } from './hooks/useAutoSave';
+import { useCanvasShortcuts } from './hooks/useCanvasShortcuts';
 import {
   DEFAULT_AI_SETTINGS,
   loadAiSettings,
@@ -669,51 +670,29 @@ const CanvasWorkspace: React.FC = () => {
     return () => window.removeEventListener('paste', onPaste);
   }, [addNodeWithBlock, aiSettingsOpen, exportPreview, importModalOpen, projectDir, screenToFlowPosition, searchOpen, showToast, snapshotsOpen, tableModalState, viewMode]);
 
-  // Global keyboard shortcuts
-  useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
-      const target = e.target as HTMLElement | null;
-      const isEditingText =
-        target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable);
+  const handleShortcutEscape = useCallback(() => {
+    setQuickAddMenu(null);
+    setSearchOpen(false);
+    setSnapshotsOpen(false);
+    setExportPreview(null);
+    setAiSettingsOpen(false);
+    setImportModalOpen(false);
+    setTraceRootId(null);
+  }, []);
 
-      if (e.key === 'Escape') {
-        setQuickAddMenu(null);
-        setSearchOpen(false);
-        setSnapshotsOpen(false);
-        setExportPreview(null);
-        setAiSettingsOpen(false);
-        setImportModalOpen(false);
-        setTraceRootId(null);
-        return;
-      }
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
-        e.preventDefault();
-        setSearchOpen(prev => !prev);
-        return;
-      }
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
-        e.preventDefault();
-        handleSaveProject();
-        return;
-      }
-      if (!isEditingText && !e.ctrlKey && !e.metaKey && e.key.toLowerCase() === 't' && viewMode === 'canvas') {
-        e.preventDefault();
-        handleToggleTrace();
-        return;
-      }
-      if (!isEditingText && (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z' && !e.shiftKey) {
-        e.preventDefault();
-        undo();
-        return;
-      }
-      if (!isEditingText && (e.ctrlKey || e.metaKey) && (e.key.toLowerCase() === 'y' || (e.shiftKey && e.key.toLowerCase() === 'z'))) {
-        e.preventDefault();
-        redo();
-      }
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [handleSaveProject, handleToggleTrace, redo, undo, viewMode]);
+  const handleToggleSearch = useCallback(() => {
+    setSearchOpen(prev => !prev);
+  }, []);
+
+  useCanvasShortcuts({
+    viewMode,
+    onEscape: handleShortcutEscape,
+    onToggleSearch: handleToggleSearch,
+    onSave: handleSaveProject,
+    onToggleTrace: handleToggleTrace,
+    onUndo: undo,
+    onRedo: redo
+  });
 
   // Search results across all canvases
   const searchResults = useMemo(() => {

@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { Crosshair, Filter, ExternalLink, Search, Table2 } from 'lucide-react';
+import { ArrowUpDown, Crosshair, ExternalLink, Filter, Lock, Search, Table2, Unlock } from 'lucide-react';
 import {
   DEV_STATUS_META,
   NODE_TYPE_META,
@@ -21,13 +21,19 @@ export const GlobalTableView: React.FC<GlobalTableViewProps> = ({
   const [canvasFilter, setCanvasFilter] = useState<string>('all');
   const [categoryFilter, setCategoryFilter] = useState<string>('all');
   const [statusFilter, setStatusFilter] = useState<string>('all');
+  const [onlyLocked, setOnlyLocked] = useState(false);
+  const [sortBy, setSortBy] = useState<{ key: 'shortId' | 'title' | 'status' | 'canvasName'; asc: boolean } | null>(null);
   const [query, setQuery] = useState('');
   const [selectedKeys, setSelectedKeys] = useState<Set<string>>(new Set());
   const [batchStatus, setBatchStatus] = useState<DevStatus>('finalized');
 
+  const toggleSort = (key: 'shortId' | 'title' | 'status' | 'canvasName') => {
+    setSortBy(prev => (prev && prev.key === key ? { key, asc: !prev.asc } : { key, asc: true }));
+  };
+
   const rows = useMemo(() => {
     const q = query.trim().toLowerCase();
-    return project.canvases.flatMap(canvas =>
+    const list = project.canvases.flatMap(canvas =>
       canvas.nodes
         .map(node => {
           const isPortal = Boolean(node.data.portalTarget);
@@ -50,6 +56,7 @@ export const GlobalTableView: React.FC<GlobalTableViewProps> = ({
             title: isPortal && srcNode ? srcNode.data.title : node.data.title,
             category: isPortal && srcNode ? srcNode.data.category : node.data.category,
             status: isPortal && srcNode ? srcNode.data.status : node.data.status,
+            locked: Boolean(isPortal && srcNode ? srcNode.data.locked : node.data.locked),
             isPortal,
             portalSourceLabel: isPortal ? `${srcCanvas?.name ?? '未知'} / ${srcNode?.data.shortId ?? '已删除'}` : undefined,
             mdCount: node.data.blocks.filter(b => b.kind === 'markdown').length,
@@ -63,11 +70,19 @@ export const GlobalTableView: React.FC<GlobalTableViewProps> = ({
           if (canvasFilter !== 'all' && item.canvasId !== canvasFilter) return false;
           if (categoryFilter !== 'all' && item.category !== categoryFilter) return false;
           if (statusFilter !== 'all' && item.status !== statusFilter) return false;
+          if (onlyLocked && !item.locked) return false;
           if (q && !`${item.shortId} ${item.title} ${item.canvasName}`.toLowerCase().includes(q)) return false;
           return true;
         })
     );
-  }, [project.canvases, canvasFilter, categoryFilter, statusFilter, query]);
+    if (!sortBy) return list;
+    return [...list].sort((a, b) => {
+      const av = a[sortBy.key];
+      const bv = b[sortBy.key];
+      const cmp = av.localeCompare(bv, 'zh-CN');
+      return sortBy.asc ? cmp : -cmp;
+    });
+  }, [project.canvases, canvasFilter, categoryFilter, statusFilter, onlyLocked, sortBy, query]);
 
   const toggleSelect = (key: string) => {
     setSelectedKeys(prev => {
@@ -147,6 +162,20 @@ export const GlobalTableView: React.FC<GlobalTableViewProps> = ({
               <option key={k} value={k} className="bg-white dark:bg-[#161b22]">{v.label}</option>
             ))}
           </select>
+
+          <button
+            type="button"
+            onClick={() => setOnlyLocked(prev => !prev)}
+            className={`px-2.5 py-1 rounded-lg text-xs border flex items-center gap-1 transition-colors whitespace-nowrap ${
+              onlyLocked
+                ? 'bg-rose-500/20 border-rose-500/60 text-rose-500 dark:text-rose-300 font-semibold'
+                : 'bg-slate-50 dark:bg-[#0d1117] border-slate-300 dark:border-slate-700 text-slate-500 dark:text-slate-300 hover:border-rose-500/50'
+            }`}
+            title="仅显示已锁定的红线规格节点"
+          >
+            <Lock className="w-3 h-3 shrink-0" />
+            <span>仅红线</span>
+          </button>
         </div>
 
         {selectedKeys.size > 0 && (
@@ -181,11 +210,27 @@ export const GlobalTableView: React.FC<GlobalTableViewProps> = ({
                 <th className="w-10 px-3 py-2.5 border-b border-slate-200 dark:border-slate-800">
                   <input type="checkbox" onChange={toggleAllVisible} checked={rows.some(r => !r.isPortal) && rows.filter(r => !r.isPortal).every(r => selectedKeys.has(r.key))} />
                 </th>
-                <th className="px-3 py-2.5 border-b border-slate-200 dark:border-slate-800 w-32 whitespace-nowrap">短 ID</th>
-                <th className="px-3 py-2.5 border-b border-slate-200 dark:border-slate-800 min-w-[240px]">节点标题</th>
+                <th className="px-3 py-2.5 border-b border-slate-200 dark:border-slate-800 w-36 whitespace-nowrap">
+                  <button type="button" onClick={() => toggleSort('shortId')} className="inline-flex items-center gap-1 hover:text-indigo-400">
+                    短 ID <ArrowUpDown className="w-3 h-3 opacity-60" />
+                  </button>
+                </th>
+                <th className="px-3 py-2.5 border-b border-slate-200 dark:border-slate-800 min-w-[240px]">
+                  <button type="button" onClick={() => toggleSort('title')} className="inline-flex items-center gap-1 hover:text-indigo-400">
+                    节点标题 <ArrowUpDown className="w-3 h-3 opacity-60" />
+                  </button>
+                </th>
                 <th className="px-3 py-2.5 border-b border-slate-200 dark:border-slate-800 w-44 whitespace-nowrap">类型</th>
-                <th className="px-3 py-2.5 border-b border-slate-200 dark:border-slate-800 w-28 whitespace-nowrap">开发状态</th>
-                <th className="px-3 py-2.5 border-b border-slate-200 dark:border-slate-800 w-40 whitespace-nowrap">所属画布</th>
+                <th className="px-3 py-2.5 border-b border-slate-200 dark:border-slate-800 w-28 whitespace-nowrap">
+                  <button type="button" onClick={() => toggleSort('status')} className="inline-flex items-center gap-1 hover:text-indigo-400">
+                    开发状态 <ArrowUpDown className="w-3 h-3 opacity-60" />
+                  </button>
+                </th>
+                <th className="px-3 py-2.5 border-b border-slate-200 dark:border-slate-800 w-40 whitespace-nowrap">
+                  <button type="button" onClick={() => toggleSort('canvasName')} className="inline-flex items-center gap-1 hover:text-indigo-400">
+                    所属画布 <ArrowUpDown className="w-3 h-3 opacity-60" />
+                  </button>
+                </th>
                 <th className="px-3 py-2.5 border-b border-slate-200 dark:border-slate-800 w-44 whitespace-nowrap">内容块 / 连线</th>
                 <th className="px-3 py-2.5 border-b border-slate-200 dark:border-slate-800 w-24 text-right whitespace-nowrap">操作</th>
               </tr>
@@ -214,7 +259,17 @@ export const GlobalTableView: React.FC<GlobalTableViewProps> = ({
                       />
                     </td>
                     <td className="px-3 py-2 font-mono font-bold whitespace-nowrap" style={{ color: typeMeta.color }}>
-                      {row.shortId}
+                      <div className="inline-flex items-center gap-1.5">
+                        <span>{row.shortId}</span>
+                        {row.locked && (
+                          <span
+                            className="inline-flex items-center gap-0.5 text-[10px] font-semibold px-1 py-0.5 rounded bg-rose-500/20 text-rose-500 dark:text-rose-300"
+                            title="红线规格"
+                          >
+                            <Lock className="w-2.5 h-2.5" /> 红线
+                          </span>
+                        )}
+                      </div>
                     </td>
                     <td className="px-3 py-2">
                       {row.isPortal ? (
@@ -274,14 +329,28 @@ export const GlobalTableView: React.FC<GlobalTableViewProps> = ({
                         )}
                       </div>
                     </td>
-                    <td className="px-3 py-2 text-right">
-                      <button
-                        type="button"
-                        onClick={() => onJumpToNode(row.canvasId, row.nodeId)}
-                        className="px-2 py-1 rounded bg-indigo-500/15 hover:bg-indigo-500/25 text-indigo-500 dark:text-indigo-300 inline-flex items-center gap-1"
-                      >
-                        <Crosshair className="w-3 h-3" /> 定位
-                      </button>
+                    <td className="px-3 py-2 text-right whitespace-nowrap">
+                      <div className="inline-flex items-center gap-1.5">
+                        {!row.isPortal && (
+                          <button
+                            type="button"
+                            onClick={() => updateNodeInCanvas(row.canvasId, row.nodeId, { locked: !row.locked })}
+                            className={`p-1 rounded hover:bg-slate-200 dark:hover:bg-slate-800 ${
+                              row.locked ? 'text-rose-500 dark:text-rose-400' : 'text-slate-400 hover:text-rose-400'
+                            }`}
+                            title={row.locked ? '解除红线锁定' : '锁定为红线规格'}
+                          >
+                            {row.locked ? <Lock className="w-3.5 h-3.5" /> : <Unlock className="w-3.5 h-3.5" />}
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => onJumpToNode(row.canvasId, row.nodeId)}
+                          className="px-2 py-1 rounded bg-indigo-500/15 hover:bg-indigo-500/25 text-indigo-500 dark:text-indigo-300 inline-flex items-center gap-1"
+                        >
+                          <Crosshair className="w-3 h-3" /> 定位
+                        </button>
+                      </div>
                     </td>
                   </tr>
                 );
