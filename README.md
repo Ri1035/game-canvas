@@ -9,7 +9,7 @@
 透明本地文件夹存储 · Markdown 双向同步 · 内置 SSE 流式智能助手 · 天然兼容 Git
 
 <p>
-  <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/版本-v2.9-6366f1?style=flat-square" alt="版本 v2.9" /></a>
+  <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/版本-v3.0-6366f1?style=flat-square" alt="版本 v3.0" /></a>
   <img src="https://img.shields.io/badge/Tauri-v2-24C8DB?style=flat-square&logo=tauri&logoColor=white" alt="Tauri v2" />
   <img src="https://img.shields.io/badge/Rust-2021-DEA584?style=flat-square&logo=rust&logoColor=black" alt="Rust" />
   <img src="https://img.shields.io/badge/React-18-61DAFB?style=flat-square&logo=react&logoColor=black" alt="React 18" />
@@ -40,9 +40,9 @@
 
 | 模块 | 亮点能力 |
 | --- | --- |
-| **多画布与自由块** | 左侧目录树管理多张独立画布（新建 / 双击重命名 / 删除 / 自动居中）；内置 `FLOW / UI / MECH / CHAR / DATA / LORE / LVL / QST / VFX / NOTE` 10 类节点与 5 态开发徽章，单节点内自由混排 **Markdown 文本**、**表格**、**图片** |
-| **高效连线与排版** | 默认左右通用口 + 自定义具名输入/输出口；拖线到空白处松手速建节点并连线；空白处 `Ctrl+V` 智能粘贴（图片 / TSV 表格 / 文本）；Dagre 一键分层自动布局（单步 `Ctrl+Z` 撤回） |
-| **宽屏表格与 `@引用`** | 卡片预览前 4 行，双击开启宽屏编辑器；支持 **Excel / WPS / 飞书 `Ctrl+V` 粘贴**（保留空列）、**JSON 数组 / CSV 导入与无损 JSON 导出**（保留嵌套数组/对象）、列类型（文本 / 数字 / 标签）、排序、筛选与 `@ID` / `@ID:ROW` 选择器（表格与 Markdown 正文内均可点击跨画布跳转） |
+| **多画布、分组与多选编排** | 左侧目录树管理多张独立画布与多项目最近工作区快切；支持原生画布分组框（Sub-Flows）、框选多节点 **6 向对齐 / 2 向等距分布**、`Ctrl+C`/`Ctrl+V`/`Ctrl+D` 跨画布整组复制粘贴与 Dagre 一键分层自动布局（全部单步 `Ctrl+Z` 撤回） |
+| **10 类节点与所见即所得写作** | 内置 `FLOW / UI / MECH / CHAR / DATA / LORE / LVL / QST / VFX / NOTE` 10 类节点与 5 态开发徽章；自由混排 **Tiptap 所见即所得 Markdown**（选中悬浮气泡栏、`/` 斜杠菜单、复选框直勾与可拉宽写作抽屉）、**表格**、**图片** |
+| **引擎数据表双向同步与 `@引用`** | 支持侧栏轻编辑与宽屏大表、**Excel / WPS / 飞书 `Ctrl+V` 粘贴**、**游戏引擎 `.json`（对象数组 / 键值字典）与 `.csv` 文件绑定及字段级 Diff 双向同步**、列类型、排序筛选与 `@ID` / `@ID:ROW` 可点击跨画布跳转胶囊 |
 | **全局总表与代理节点** | 顶部一键切换「画布 / 总表」，多条件筛选（含**「仅红线」**）、列头排序、行内直改属性与锁定、多选批量改状态；可将任意节点「发送到其他画布」创建实时同步代理（虚线镜像，双击回源，导出为 `PortalTo` 指针） |
 | **图片本地归档规则** | 支持剪贴板粘贴与本地上传，桌面端自动落盘至 `assets/` 并经 Tauri asset 协议加载（不向 `project.json` 塞入 base64）；支持折叠与小/中/大尺寸切换；**图片本身及占位名均不随 Markdown 导出** |
 | **Markdown 双向同步** | 一键导出 `INDEX.md`（含 Mermaid 拓扑图）、分画布 `.md`（含 `<!-- node:ID -->` 锚点）与增量变更单 `CHANGES.md`；支持「导入 MD」锚点增量同步，未检测到锚点时自动按 `##` 二级标题拆卡导入（自动识别类型、状态与**红线规格锁**） |
@@ -74,12 +74,15 @@ flowchart LR
 
 | 快捷键 | 功能 |
 | --- | --- |
-| `Ctrl+K` | 全局命令面板与跨画布搜索（支持 `>` 前缀快速筛 20+ 快捷命令与节点跳转） |
+| `Ctrl+K` | 全局命令面板与跨画布搜索（支持 `>` 前缀快速筛 25+ 快捷命令与节点跳转） |
 | `Ctrl+S` | 立即保存项目 |
-| `Ctrl+Z` / `Ctrl+Y` | 撤销 / 重做（批量补丁、自动布局、导入均为单步原子撤销） |
+| `Ctrl+Z` / `Ctrl+Y` | 撤销 / 重做（批量补丁、多选对齐分布、复制粘贴、自动布局、导入均为单步原子撤销） |
+| `Ctrl+A`（画布焦点） | 全选当前画布节点以进行多选对齐、等距分布或批量改状态 |
+| `Ctrl+C` / `Ctrl+V` | 复制选中节点或整组（含成员与内部连线），支持同画布阶梯粘贴、跨画布粘贴及外部图片/TSV/文本智能粘贴 |
+| `Ctrl+D` | 原地创建选中节点或整组副本（自动分配不冲突短 ID） |
+| `Shift+左键拖拽` | 框选多个画布节点（也可点击画布右上切换「框选模式」直接左键框选） |
 | `T` | 对选中节点开启 / 清除上下游影响链 **Trace** 高亮 |
-| `Esc` | 清除弹窗 / 取消画布重命名 / 退出当前临时态 |
-| `Ctrl+V`（画布空白处） | 智能粘贴（图片 → 图片节点，TSV → 表格节点，文本 → Markdown 节点） |
+| `Esc` | 清除弹窗 / 取消多选 / 退出当前临时态 |
 
 ---
 
@@ -129,7 +132,7 @@ npm run tauri:build
 <details>
 <summary><b>换设备接手清单（点击展开）</b></summary>
 
-- **仓库基线**：`https://github.com/Ri1035/game-canvas.git`（分支 `main`，当前版本 `v2.9`）。
+- **仓库基线**：`https://github.com/Ri1035/game-canvas.git`（分支 `main`，当前版本 `v3.0`）。
 - **不会随 Git 同步、需单独迁移或重配的本地数据**：
   - 桌面端配置目录 `%APPDATA%\com.ri1035.koka.nodemap\`（`app_config_dir()`）：`settings.json`（上次项目目录）、`ai_settings.json`（模型地址与 API Key）、`custom_templates.json`（跨项目自定义节点模版）。
   - 你的游戏设定项目目录：`project.json`、`assets/`、`exports/`、`.snapshots/`。
@@ -148,27 +151,33 @@ npm run tauri:build
 ├── src/
 │   ├── adapters/fsAdapter.ts          # 桌面壳（Tauri v2）/ 浏览器预览双模式适配层
 │   ├── hooks/
-│   │   ├── useAutoSave.ts             # 节流自动保存 Hook
-│   │   ├── useCanvasPaste.ts          # 画布智能粘贴 Hook（图片/TSV/文本）
-│   │   └── useCanvasShortcuts.ts      # 全局快捷键 Hook
-│   ├── types/schema.ts                # 节点、内容块、端口、连线与项目数据结构
+│   │   ├── useAutoSave.ts             # 节流自动保存与退出落盘 Hook
+│   │   ├── useProjectIO.ts            # 多项目目录读写、工作区快切、导入导出与快照 Hook
+│   │   ├── useCommandPaletteActions.ts# Ctrl+K 全局命令面板动作组装 Hook
+│   │   ├── useCanvasPaste.ts          # 画布智能粘贴 Hook（整组节点/图片/TSV/文本仲裁）
+│   │   └── useCanvasShortcuts.ts      # 全局快捷键 Hook（含弹窗防冲突守卫）
+│   ├── types/schema.ts                # 节点、内容块、引擎表绑定、端口、连线与项目数据结构
 │   ├── templates/starterTemplates.ts  # 初始项目骨架与节点快捷模版
 │   ├── store/useProjectStore.ts       # Zustand 状态与单步撤销历史栈
 │   ├── services/
 │   │   ├── aiClient.ts                # OpenAI 兼容 / Ollama / LM Studio 客户端与流式接口
-│   │   ├── patchParser.ts             # 画布补丁协议、JSON 提取与系统提示词
-│   │   ├── projectLinter.ts           # 静态体检（含 @引用校验）、上下文序列化与 TASK_PROMPT 导出
+│   │   ├── patchParser.ts             # 画布补丁协议、入口体量清洗与系统提示词
+│   │   ├── projectLinter.ts           # 静态体检（含行级 @引用校验）、上下文序列化与施工包导出
 │   │   ├── canvasAgent.ts             # 节点避让落点与单事务补丁应用器（含红线跳过统计）
 │   │   └── templateStore.ts           # 自定义节点模版构造（自动剥离图片块）
 │   ├── utils/
+│   │   ├── multiSelectUtils.ts        # 多选 6 向对齐、2 向等距分布与整组跨画布复制粘贴
+│   │   ├── tableDataCodec.ts          # 引擎 JSON（对象数组/键值字典）与 CSV 无损编解码及 Diff
+│   │   ├── groupUtils.ts              # 画布分组框拓扑排序与绝对/相对坐标无损换算
 │   │   ├── markdownExporter.ts        # Markdown + Mermaid + CHANGES 导出器
 │   │   ├── markdownImporter.ts        # Markdown 反向解析与增量同步
 │   │   ├── autoLayout.ts              # 基于 @dagrejs/dagre 的自动分层排版
 │   │   └── graphAnalysis.ts           # 多视角滤镜与上下游 BFS 影响链分析
-│   ├── __tests__/                     # Vitest 单元测试
-│   └── components/                    # 画布节点、宽屏表格、检查器、流式助手、总表视图、审阅与弹窗
+│   ├── __tests__/                     # Vitest 单元测试（11 文件 / 54 项）
+│   └── components/                    # 画布节点、多选编排条、引擎同步条、宽屏表、富文本、检查器与弹窗
 ├── docs/
 │   ├── PLAN.md                        # 产品规则、架构选型与迭代路线图
+│   ├── AUDIT.md                       # 分阶段全项目安全与可靠性审查修复记录
 │   └── assets/                        # README 预览截图
 └── CHANGELOG.md                       # 版本更新日志
 ```
@@ -201,7 +210,8 @@ npm run tauri:build
 | `v2.7` | 已打包 | Windows 系统托盘后台驻留（关闭主窗口默认最小化到托盘运行、左键秒唤、右键显示/隐藏/开关/完全退出、单实例防双开自动唤出、隐藏/失焦前即时自动保存）、右侧写作栏全方位拉宽拉长与放大（常驻可视拖拽抓手最高拉宽至 `82%`、顶栏三档「加宽/放大/还原」、节点属性头部一键精简折叠、Markdown 块底部自由拖拽拉长与一键侧栏拉满高度）、修复编辑器内 `Ctrl+B` 加粗误触收起左栏 |
 | `v2.8` | 已打包 | 右下角小地图自适应隐藏与手动开关（`ResizeObserver` 窄画布自动隐藏、随时临时展开/收起）、原生画布分组框（Sub-Flows 拓扑排序与坐标无损换算、拖入归组/拖出出组、6 色主题、`NodeResizer` 缩放、自适应包络、Dagre 与 Mermaid `subgraph` 导出适配）、`Ctrl+K` 全局命令面板升级（融合节点检索与 20+ 快捷命令），Vitest 43 项全通 |
 | `v2.9` | 已发行 | 顶栏瘦身（目录状态胶囊 + 更多操作收纳）与切换模版/删除画布二次确认保护、右侧栏表格就地轻编辑（`InlineQuickTable`）、左侧模版拖拽精准落点与新建自动聚焦标题、画布双击连线就地速编气泡、Rust 本地回环模型无代理直连与 3 项真实 TCP HTTP SSE 集成测试（Rust 13/13、Vitest 43/43）及 GitHub Release `v2.9` 正式发行 |
-| `v3.0` | 规划中 | 多项目工作区快切、画布框选多节点对齐/等距分布与游戏引擎数据表双向同步增强 |
+| `v3.0` | 已发行 | 多项目工作区快切与资源管理器直达、画布框选多节点 6 向对齐/2 向等距分布/批量操作及 `Ctrl+C`/`Ctrl+V`/`Ctrl+D` 跨画布整组复制粘贴、游戏引擎数据表（JSON 对象数组与键值字典 / CSV）安全绑定与双向行/字段级差异同步、`App.tsx` 模块化拆解瘦身及 17 项全项目安全与可靠性审查加固（Vitest 54/54、Rust 19/19） |
+| `v3.1` | 规划中 | 画布导图缩略导出（SVG / PNG 高清快照）与自定义快捷键映射 |
 
 详细记录见 [CHANGELOG.md](CHANGELOG.md) 与 [docs/PLAN.md](docs/PLAN.md)。
 

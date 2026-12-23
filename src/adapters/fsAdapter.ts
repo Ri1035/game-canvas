@@ -1,7 +1,15 @@
 import { convertFileSrc, invoke, isTauri } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import { deepClone } from '../utils/clone';
-import type { CustomNodeTemplate, ImageBlock, ImportedMarkdownFile, ProjectData, SnapshotMeta } from '../types/schema';
+import type {
+  CustomNodeTemplate,
+  ImageBlock,
+  ImportedMarkdownFile,
+  PickedEngineTableFile,
+  ProjectData,
+  RecentProjectItem,
+  SnapshotMeta
+} from '../types/schema';
 
 interface SaveAssetResponse {
   assetPath: string;
@@ -15,6 +23,24 @@ interface ExportResponse {
 
 const LOCAL_STORAGE_KEY = 'game_design_canvas_project_v1';
 const LOCAL_TEMPLATES_KEY = 'game_canvas_custom_templates_v1';
+const LOCAL_ENGINE_TABLES_KEY = 'koka_browser_engine_tables_v1';
+
+function readBrowserEngineTableStore(): Record<string, string> {
+  try {
+    const raw = localStorage.getItem(LOCAL_ENGINE_TABLES_KEY);
+    return raw ? (JSON.parse(raw) as Record<string, string>) : {};
+  } catch {
+    return {};
+  }
+}
+
+function writeBrowserEngineTableStore(map: Record<string, string>): void {
+  try {
+    localStorage.setItem(LOCAL_ENGINE_TABLES_KEY, JSON.stringify(map));
+  } catch {
+    // Ignore storage quota errors in browser preview mode
+  }
+}
 
 function stripEmbeddedDataUrlsForDisk(project: ProjectData): ProjectData {
   const cloned = deepClone(project);
@@ -80,6 +106,32 @@ export const fsAdapter = {
     } catch {
       return null;
     }
+  },
+
+  async getRecentProjects(): Promise<RecentProjectItem[]> {
+    if (!isTauri()) return [];
+    try {
+      return await invoke<RecentProjectItem[]>('get_recent_projects');
+    } catch {
+      return [];
+    }
+  },
+
+  async removeRecentProject(dirPath: string): Promise<RecentProjectItem[]> {
+    if (!isTauri()) return [];
+    try {
+      return await invoke<RecentProjectItem[]>('remove_recent_project', { dirPath });
+    } catch {
+      return [];
+    }
+  },
+
+  async openInExplorer(dirPath: string | null, subDir?: string): Promise<string | null> {
+    if (!isTauri() || !dirPath) return null;
+    return invoke<string>('open_in_explorer', {
+      dirPath,
+      subDir: subDir ?? null
+    });
   },
 
   async selectProjectDirectory(): Promise<string | null> {
@@ -217,6 +269,73 @@ export const fsAdapter = {
       input.oncancel = () => resolve([]);
       input.click();
     });
+  },
+
+  async pickEngineTableFile(projectDir: string | null): Promise<PickedEngineTableFile | null> {
+    if (isTauri()) {
+      const picked = await invoke<PickedEngineTableFile | null>('pick_engine_table_file', {
+        projectDir: projectDir ?? null
+      });
+      if (!picked) return null;
+      return {
+        ...picked,
+        format: picked.format === 'csv' ? 'csv' : 'json'
+      };
+    }
+    return new Promise(resolve => {
+      const input = document.createElement('input');
+      input.type = 'file';
+      input.accept = '.json,.csv,application/json,text/csv';
+      input.onchange = async () => {
+        const file = input.files?.[0];
+        if (!file) {
+          resolve(null);
+          return;
+        }
+        const content = await file.text();
+        const format: 'json' | 'csv' = file.name.toLowerCase().endsWith('.csv') ? 'csv' : 'json';
+        const bindingPath = `data/${file.name}`;
+        const cache = readBrowserEngineTableStore();
+        cache[bindingPath] = content;
+        writeBrowserEngineTableStore(cache);
+        resolve({
+          bindingPath,
+          displayPath: `${bindingPath}（浏览器本地模拟）`,
+          format,
+          content
+        });
+      };
+      input.oncancel = () => resolve(null);
+      input.click();
+    });
+  },
+
+  async readEngineTableFile(projectDir: string | null, bindingPath: string): Promise<string> {
+    if (isTauri()) {
+      return invoke<string>('read_engine_table_file', {
+        projectDir: projectDir ?? null,
+        bindingPath
+      });
+    }
+    const cache = readBrowserEngineTableStore();
+    if (!(bindingPath in cache)) {
+      throw new Error(`浏览器预览缓存中未找到 ${bindingPath}，请先绑定或写回一次`);
+    }
+    return cache[bindingPath];
+  },
+
+  async writeEngineTableFile(projectDir: string | null, bindingPath: string, content: string): Promise<string> {
+    if (isTauri()) {
+      return invoke<string>('write_engine_table_file', {
+        projectDir: projectDir ?? null,
+        bindingPath,
+        content
+      });
+    }
+    const cache = readBrowserEngineTableStore();
+    cache[bindingPath] = content;
+    writeBrowserEngineTableStore(cache);
+    return `${bindingPath}（浏览器预览缓存）`;
   },
 
   async loadCustomTemplates(): Promise<CustomNodeTemplate[]> {

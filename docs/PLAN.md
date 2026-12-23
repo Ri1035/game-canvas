@@ -167,30 +167,33 @@
 - 打包输出 `节点地图-KOKA_v2.9_x64-setup.exe`（`2.90 MiB`）与 `节点地图-KOKA_v2.9.exe`（`9.31 MiB`）至本地 `节点地图/` 目录，完成本机重装验收并同步发布 GitHub Release `v2.9`。
 - 测试基线：Vitest **9 文件 / 43 项全通**，Rust `cargo test` **13/13 全通**，`cargo clippy --all-targets -- -D warnings` **0 警告**，Vite 6 分包 **0 警告**。
 
-### 后续演进计划（v3.0+）
+### v3.0（已发行并本地重装验收）：多项目工作区快切、多选对齐复制粘贴、引擎数据表双向差异同步、全项目安全加固与模块化重构
+- **多项目工作区快切与目录直达**：`settings.json` 持久化 `recentProjects`（最多 10 项，自动校验存在性并登记至 `AuthorizedDirs` 白名单，兼容旧配置）；新增零 shell 拼接 `open_in_explorer` 直达项目根目录、`exports/`、`assets/`、`.snapshots/`；顶栏目录状态胶囊升级为多项目工作区下拉面板（切换前自动落盘并重置撤销栈/信箱去重）。
+- **画布框选多节点对齐编排与跨画布整组复制粘贴**：新增 [src/utils/multiSelectUtils.ts](src/utils/multiSelectUtils.ts) 与 [src/components/MultiSelectToolbar.tsx](src/components/MultiSelectToolbar.tsx)，支持 6 向对齐、2 向等距分布（自动过滤已选父分组的子节点防双重位移并无损换算分组内外坐标）、一键套入新分组、批量改状态、批量切换红线锁与批量删除（单步 `Ctrl+Z` 撤销），右上角提供「平移 / 框选模式」快捷开关；全面支持 `Ctrl+A`、`Ctrl+C` / `Ctrl+V` 跨画布整组闭包复制粘贴（含具名端口 ID 重映射、内部连线保留与外部剪贴板零冲突仲裁）及 `Ctrl+D` 原地副本。
+- **游戏引擎数据表（JSON / CSV）安全绑定与双向差异同步**：`TableBlock` 新增 `fileBinding`；Rust 后端新增 `AuthorizedDirs.engine_files` 白名单与写回前 `.bak` 自动备份；[src/utils/tableDataCodec.ts](src/utils/tableDataCodec.ts) 支持 `array_of_objects` 与 `key_value_object` 双形态 JSON / CSV 无损往返及 `computeTableSyncDiff` 行/字段级差异对比；新增 [src/components/TableEngineSyncBar.tsx](src/components/TableEngineSyncBar.tsx) 接入 `TableModal` 与侧栏表格块，拉取/写回前提供 Diff 预览确认。
+- **全项目 17 项安全加固与 `App.tsx` 模块化瘦身**：完成 [docs/AUDIT.md](docs/AUDIT.md) 四阶段 17 项修复（`AuthorizedDirs` 目录白名单、`isUsableProject` 防覆盖、`project.json.bak` 备份、退出自动落盘、生产 CSP `script-src 'self'`、`CancelSignal` 毫秒级打断挂起 SSE、`sanitizePatch` 补丁清洗、信箱 2 MiB 与 800ms 稳定窗口、导入 `Group` 元数据与多文件 `IMP-*` 防覆盖、弹窗快捷键防冲突）；将 `src/App.tsx` 从 `2175` 行拆解至 `~1045` 行（抽离 `useProjectIO.ts`、`useCommandPaletteActions.ts`、`CanvasQuickPopovers.tsx`）。
+- 打包输出 `节点地图-KOKA_v3.0_x64-setup.exe`（`2.97 MiB`）与 `节点地图-KOKA_v3.0.exe`（`9.54 MiB`）至本地 `节点地图/` 目录，完成本机重装与原生窗口抓屏核验并发布 GitHub Release `v3.0`。
+- 测试基线：Vitest **11 文件 / 54 项全通**，Rust `cargo test` **19/19 全通**，`cargo clippy --all-targets -- -D warnings` **0 警告**，Vite 6 分包 **0 警告**。
 
-按“每轮单一主题、单步可验证、避免上下文淹没”的原则拆分为下一大版本里程碑：
-
-1. **v3.0（多项目工作区、多选对齐编排与引擎双向同步升级）**：
-   - 多项目快速切换与最近项目列表（保留各自 `.agent_bridge` 与快照隔离）。
-   - 画布框选多节点对齐/等距分布工具栏与批量套入分组、批量属性修改。
-   - 强化 JSON/CSV 数值表与 Godot / Unity 等游戏引擎数据目录的一键双向同步与差异预览。
+### 后续演进方向（v3.1 规划中）
+- 画布高清导图导出（SVG 矢量图 / PNG 透明底快照导出，支持导出整张画布或当前框选分组）。
+- 自定义快捷键映射面板与节点多标签（Tags）交叉过滤。
 
 ## 5. 换设备交接与当前环境检查表
 
-- **仓库基线**：`https://github.com/Ri1035/game-canvas.git`（公开仓库，分支 `main`，当前版本 `v2.9`，Git 标签与 GitHub Release 同步至 `v2.9`）。
+- **仓库基线**：`https://github.com/Ri1035/game-canvas.git`（公开仓库，分支 `main`，当前版本 `v3.0`，Git 标签与 GitHub Release 同步至 `v3.0`）。
 - **本机目录与安装包约定**：
   - 源码目录：`C:\Users\29969\Desktop\KOKA\game-canvas`（已配置全局 Git 身份 `Ri1035 <koka2996978242@outlook.com>` 与 Windows Git Credential Manager 认证）。
-  - 本地安装测试目录：`C:\Users\29969\Desktop\KOKA\game-canvas\节点地图`（已写入 `.gitignore`，存放 `节点地图-KOKA_v2.9_x64-setup.exe` 与便携版 `节点地图-KOKA_v2.9.exe`）。
+  - 本地安装测试目录：`C:\Users\29969\Desktop\KOKA\game-canvas\节点地图`（已写入 `.gitignore`，存放 `节点地图-KOKA_v3.0_x64-setup.exe` 与便携版 `节点地图-KOKA_v3.0.exe`）。
 - **本机完整开发与编译工具链（已就绪并全量验证，2026-12-23）**：
   - Node `v26.15.0` / npm `11.21.3`（PowerShell `CurrentUser` 策略 `RemoteSigned`）
   - Rust `1.100.1` (`stable-x86_64-pc-windows-msvc`) / Cargo `1.100.1` / Clippy `0.1.100`
   - Visual Studio 2022 C++ Build Tools（MSVC + Windows SDK）与 WebView2 Runtime（`155.0.4283.62`）
-- **已验证通过（v2.9）**：
-  - `npm test`：Vitest **9 文件 / 43 项全通**（~1.6s）。
+- **已验证通过（v3.0）**：
+  - `npm test`：Vitest **11 文件 / 54 项全通**（~1.8s）。
   - `npm run build`：`scripts/clean-dist.mjs` + `tsc` + Vite 6 分包，**0 错误 / 0 警告**。
-  - `cargo test --manifest-path src-tauri/Cargo.toml`：**13/13 全通**（含 3 项真实本地 TCP HTTP SSE 流式/取消/回退集成测试）。
+  - `cargo test --manifest-path src-tauri/Cargo.toml`：**19/19 全通**（含白名单鉴权、备份、信箱防抖与真实本地 TCP HTTP SSE 流式/挂起中断/回退集成测试）。
   - `cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings`：**0 错误 / 0 警告**。
-  - `npm run tauri:build`：成功产出 `2.90 MiB` 简体中文 NSIS 安装包与 `9.31 MiB` 独立主程序，完成本机重装启动验收（`节点地图-KOKA v2.9`）并发布 GitHub Release `v2.9`。
-  - 本地实机验证：浏览器实测目录状态胶囊与更多菜单、切换模版二次确认、宽栏表格 `12 行 × 8 列` 就地增行改格、9 项模版拖拽与新建自动聚焦标题、双击连线标签就地速编全部通过。
-- **仓库外需单独备份/重配**：`%APPDATA%\com.ri1035.koka.nodemap\`（`settings.json`、`ai_settings.json`、`custom_templates.json`）及用户游戏设定项目目录（`project.json`、`assets/`、`exports/`、`.snapshots/`）。
+  - `npm run tauri:build`：成功产出 `2.97 MiB` 简体中文 NSIS 安装包与 `9.54 MiB` 独立主程序，完成本机静默卸载旧版重装与原生窗口抓屏核验（`节点地图-KOKA v3.0`，生产 CSP 零白屏）并发布 GitHub Release `v3.0`。
+  - 本地实机验证：浏览器与桌面双端实测多项目工作区下拉、框选模式与 `MultiSelectToolbar` 6 向对齐/2 向分布/原地副本 + 单步 `Ctrl+Z`、`DATA-03` 绑定引擎 JSON 写回与字段级 Diff 拉取恢复全部通过。
+- **仓库外需单独备份/重配**：`%APPDATA%\com.ri1035.koka.nodemap\`（`settings.json`、`ai_settings.json`、`custom_templates.json`）及用户游戏设定项目目录（`project.json`、`project.json.bak`、`assets/`、`exports/`、`.snapshots/`）。

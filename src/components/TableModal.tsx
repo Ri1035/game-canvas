@@ -20,7 +20,7 @@ import {
   Upload,
   X
 } from 'lucide-react';
-import type { ProjectData, TableBlock, TableColumnType } from '../types/schema';
+import type { ProjectData, TableBlock, TableColumnType, TableFileBinding } from '../types/schema';
 import { renderMarkdownTable } from '../utils/markdownExporter';
 import {
   buildRefOptions,
@@ -31,12 +31,14 @@ import {
 } from '../utils/refOptions';
 import { parseCsvToTable, parseJsonToTable, serializeTableToJson } from '../utils/tableDataCodec';
 import { RefPickerPopover } from './RefPickerPopover';
+import { TableEngineSyncBar } from './TableEngineSyncBar';
 
 interface TableModalProps {
   block: TableBlock;
   nodeTitle: string;
   locked?: boolean;
   project?: ProjectData;
+  projectDir?: string | null;
   onSave: (patch: Partial<TableBlock>) => void;
   onClose: () => void;
 }
@@ -74,6 +76,7 @@ export const TableModal: React.FC<TableModalProps> = ({
   nodeTitle,
   locked = false,
   project,
+  projectDir = null,
   onSave,
   onClose
 }) => {
@@ -83,6 +86,7 @@ export const TableModal: React.FC<TableModalProps> = ({
     block.columns.map((_, i) => block.columnTypes?.[i] ?? 'text')
   );
   const [rows, setRows] = useState<string[][]>(() => block.rows.map(r => [...r]));
+  const [fileBinding, setFileBinding] = useState<TableFileBinding | undefined>(block.fileBinding);
   const [past, setPast] = useState<TableSnapshot[]>([]);
   const [future, setFuture] = useState<TableSnapshot[]>([]);
   const [filterText, setFilterText] = useState('');
@@ -167,7 +171,7 @@ export const TableModal: React.FC<TableModalProps> = ({
   };
 
   const commitAndClose = () => {
-    onSave({ title, columns, columnTypes, rows });
+    onSave({ title, columns, columnTypes, rows, fileBinding });
     onClose();
   };
 
@@ -251,7 +255,11 @@ export const TableModal: React.FC<TableModalProps> = ({
   };
 
   const handleExportJson = () => {
-    downloadBlob(serializeTableToJson(columns, rows, columnTypes), 'application/json;charset=utf-8', 'json');
+    downloadBlob(
+      serializeTableToJson(columns, rows, columnTypes, fileBinding?.jsonShape ?? 'array_of_objects'),
+      'application/json;charset=utf-8',
+      'json'
+    );
   };
 
   const handleExportCsv = () => {
@@ -603,6 +611,29 @@ export const TableModal: React.FC<TableModalProps> = ({
             此节点已标记为红线规格：外部 Agent 补丁默认禁止改动；手动保存后仍可在主画布按 Ctrl+Z 撤销。
           </div>
         )}
+
+        {/* Game Engine JSON / CSV Two-Way Binding & Diff Sync Bar */}
+        <TableEngineSyncBar
+          projectDir={projectDir}
+          tableTitle={title}
+          columns={columns}
+          columnTypes={columnTypes}
+          rows={rows}
+          binding={fileBinding}
+          onChangeBinding={next => {
+            setFileBinding(next);
+            setDirty(true);
+          }}
+          onApplyPulledTable={(imported, nextBinding) => {
+            pushUndo();
+            setColumns(imported.columns);
+            setColumnTypes(imported.columnTypes);
+            setRows(imported.rows);
+            setFileBinding(nextBinding);
+            setDirty(true);
+          }}
+          onNotify={showNotice}
+        />
 
         {/* Toolbar */}
         <div className="px-5 py-2 bg-slate-50 dark:bg-[#0d1117] border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2 flex-wrap shrink-0">

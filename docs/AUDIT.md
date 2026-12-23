@@ -66,7 +66,7 @@ cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
 | A3-4 | 中 | `src/hooks/useCanvasShortcuts.ts` / `useCanvasPaste.ts` / `App.tsx` | 打开 `TableModal`/`MarkdownModal` 等模态弹窗时未屏蔽主画布 `Ctrl+S`/`Ctrl+Z`/`Delete`/`T` 等全局快捷键，导致弹窗内保存或撤销同时触发主画布动作；`isEditingText` 未覆盖 `SELECT` 与嵌套 `[contenteditable="true"]`；`canSmartPaste` 漏掉 `markdownModalState`/`confirmState`/`edgeQuickEdit` | ✅ 已修复 |
 | A3-5 | 低 | `src/App.tsx` | `handleSaveProject` 覆盖已有项目确认使用浏览器原生 `window.confirm` 与 `<ConfirmDialog />` 不统一；组件卸载未清理 `toastTimerRef` | ✅ 已修复 |
 
-> 架构技术债观察（记录供后续 `v3.0` 重构参考，本轮不强行大规模拆文件以免引入非必要回归）：`src/App.tsx`（~2150 行）、`src/store/useProjectStore.ts`（~1340 行）、`src/components/TableModal.tsx`（~1080 行）体量较大，建议在 `v3.0` 功能迭代时顺势将 `App.tsx` 中的菜单/快捷键命令定义、侧栏拖拽与连线速编逻辑抽离为独立子组件/Hook。
+> 架构技术债跟进（已在 `v3.0` 完成落地）：`src/App.tsx` 已从 ~2175 行模块化拆解瘦身至 ~1045 行，独立抽离 `src/hooks/useProjectIO.ts`、`src/hooks/useCommandPaletteActions.ts`、`src/components/CanvasQuickPopovers.tsx`、`src/components/MultiSelectToolbar.tsx` 与 `src/components/TableEngineSyncBar.tsx`，并清除了 `App.tsx` 中全部残留原生 `window.confirm`。
 
 ## 修复记录
 

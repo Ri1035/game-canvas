@@ -37,6 +37,14 @@ import {
   sortNodesParentsFirst,
   ungroupAndRemoveGroup
 } from '../utils/groupUtils';
+import {
+  alignSelectedNodes,
+  distributeSelectedNodes,
+  pasteCanvasClipboard,
+  type CanvasClipboardPayload,
+  type NodeAlignMode,
+  type NodeDistributeAxis
+} from '../utils/multiSelectUtils';
 import { buildCustomTemplateFromNode } from '../services/templateStore';
 import { deepClone } from '../utils/clone';
 import { fsAdapter } from '../adapters/fsAdapter';
@@ -148,6 +156,19 @@ interface ProjectStore {
     patch: Partial<{ title: string; category: NodeCategory; status: DevStatus; shortId: string; locked: boolean; groupColor: string }>
   ) => void;
   batchUpdateNodeStatus: (targets: { canvasId: string; nodeId: string }[], status: DevStatus) => void;
+  alignNodes: (nodeIds: string[], mode: NodeAlignMode) => void;
+  distributeNodes: (nodeIds: string[], axis: NodeDistributeAxis) => void;
+  batchSetNodesLock: (nodeIds: string[], locked: boolean) => void;
+  deleteNodesBatch: (
+    nodeIds: string[],
+    protectLocked?: boolean
+  ) => { deleted: number; skippedLocked: number };
+  selectAllNodes: () => number;
+  clearNodeSelection: () => void;
+  pasteClipboardNodes: (
+    payload: CanvasClipboardPayload,
+    options?: { anchorFlowPos?: { x: number; y: number }; stepCount?: number }
+  ) => string[];
   createPortalNode: (sourceCanvasId: string, sourceNodeId: string, targetCanvasId: string) => GameNode | null;
   addGroupNode: (position?: { x: number; y: number }, title?: string, color?: string) => GameNode;
   wrapNodesInGroup: (nodeIds: string[], title?: string, color?: string) => GameNode | null;
@@ -704,6 +725,192 @@ export const useProjectStore = create<ProjectStore>((set, get) => ({
       },
       dirty: true
     }));
+  },
+
+  alignNodes: (nodeIds, mode) => {
+    if (nodeIds.length < 2) return;
+    const s = get();
+    const active = s.project.canvases.find(c => c.id === s.project.activeCanvasId);
+    if (!active) return;
+    s.pushHistory();
+    const aligned = alignSelectedNodes(active.nodes, nodeIds, mode);
+    const now = new Date().toISOString();
+    set(state => ({
+      project: {
+        ...state.project,
+        canvases: state.project.canvases.map(c =>
+          c.id === state.project.activeCanvasId ? { ...c, nodes: aligned } : c
+        ),
+        updatedAt: now
+      },
+      dirty: true
+    }));
+  },
+
+  distributeNodes: (nodeIds, axis) => {
+    if (nodeIds.length < 3) return;
+    const s = get();
+    const active = s.project.canvases.find(c => c.id === s.project.activeCanvasId);
+    if (!active) return;
+    s.pushHistory();
+    const distributed = distributeSelectedNodes(active.nodes, nodeIds, axis);
+    const now = new Date().toISOString();
+    set(state => ({
+      project: {
+        ...state.project,
+        canvases: state.project.canvases.map(c =>
+          c.id === state.project.activeCanvasId ? { ...c, nodes: distributed } : c
+        ),
+        updatedAt: now
+      },
+      dirty: true
+    }));
+  },
+
+  batchSetNodesLock: (nodeIds, locked) => {
+    if (!nodeIds.length) return;
+    const idSet = new Set(nodeIds);
+    get().pushHistory();
+    const now = new Date().toISOString();
+    set(s => ({
+      project: {
+        ...s.project,
+        canvases: s.project.canvases.map(c =>
+          c.id !== s.project.activeCanvasId
+            ? c
+            : {
+                ...c,
+                nodes: c.nodes.map(n =>
+                  idSet.has(n.id) && !isGroupNode(n) && !n.data.portalTarget
+                    ? { ...n, data: { ...n.data, locked, updatedAt: now } }
+                    : n
+                )
+              }
+        ),
+        updatedAt: now
+      },
+      dirty: true
+    }));
+  },
+
+  deleteNodesBatch: (nodeIds, protectLocked = true) => {
+    const s = get();
+    const active = s.project.canvases.find(c => c.id === s.project.activeCanvasId);
+    if (!active || !nodeIds.length) return { deleted: 0, skippedLocked: 0 };
+
+    const toDelete = new Set<string>();
+    let skippedLocked = 0;
+    for (const id of nodeIds) {
+      const node = active.nodes.find(n => n.id === id);
+      if (!node) continue;
+      if (protectLocked && node.data.locked && !node.data.portalTarget && !isGroupNode(node)) {
+        skippedLocked += 1;
+        continue;
+      }
+      toDelete.add(id);
+    }
+
+    if (toDelete.size === 0) {
+      return { deleted: 0, skippedLocked };
+    }
+
+    s.pushHistory();
+    const now = new Date().toISOString();
+    set(state => {
+      let nextSelectedEdgeId = state.selectedEdgeId;
+      const canvases = state.project.canvases.map(c => {
+        if (c.id !== state.project.activeCanvasId) return c;
+        let working = c.nodes;
+        for (const id of toDelete) {
+          const target = working.find(n => n.id === id);
+          if (target && isGroupNode(target)) {
+            working = ungroupAndRemoveGroup(working, id);
+          }
+        }
+        const nextNodes = sortNodesParentsFirst(working.filter(n => !toDelete.has(n.id)));
+        const nextEdges = c.edges.filter(e => !toDelete.has(e.source) && !toDelete.has(e.target));
+        if (nextSelectedEdgeId && !nextEdges.some(e => e.id === nextSelectedEdgeId)) {
+          nextSelectedEdgeId = null;
+        }
+        return { ...c, nodes: nextNodes, edges: nextEdges };
+      });
+
+      return {
+        project: {
+          ...state.project,
+          canvases,
+          updatedAt: now
+        },
+        selectedNodeId:
+          state.selectedNodeId && toDelete.has(state.selectedNodeId) ? null : state.selectedNodeId,
+        selectedEdgeId: nextSelectedEdgeId,
+        dirty: true
+      };
+    });
+
+    return { deleted: toDelete.size, skippedLocked };
+  },
+
+  selectAllNodes: () => {
+    const s = get();
+    const active = s.project.canvases.find(c => c.id === s.project.activeCanvasId);
+    if (!active || active.nodes.length === 0) return 0;
+    const firstId = active.nodes[0].id;
+    set(state => ({
+      project: {
+        ...state.project,
+        canvases: state.project.canvases.map(c =>
+          c.id !== state.project.activeCanvasId
+            ? c
+            : {
+                ...c,
+                nodes: c.nodes.map(n => ({ ...n, selected: true }))
+              }
+        )
+      },
+      selectedNodeId: state.selectedNodeId ?? firstId,
+      selectedEdgeId: null
+    }));
+    return active.nodes.length;
+  },
+
+  clearNodeSelection: () =>
+    set(state => ({
+      project: {
+        ...state.project,
+        canvases: state.project.canvases.map(c =>
+          c.id !== state.project.activeCanvasId
+            ? c
+            : {
+                ...c,
+                nodes: c.nodes.map(n => (n.selected ? { ...n, selected: false } : n)),
+                edges: c.edges.map(e => (e.selected ? { ...e, selected: false } : e))
+              }
+        )
+      },
+      selectedNodeId: null,
+      selectedEdgeId: null
+    })),
+
+  pasteClipboardNodes: (payload, options) => {
+    const s = get();
+    const pasted = pasteCanvasClipboard(s.project, s.project.activeCanvasId, payload, options);
+    if (!pasted || pasted.createdIds.length === 0) return [];
+    s.pushHistory();
+    const now = new Date().toISOString();
+    set(state => ({
+      project: {
+        ...state.project,
+        canvases: state.project.canvases.map(c =>
+          c.id === state.project.activeCanvasId ? { ...c, nodes: pasted.nodes, edges: pasted.edges } : c
+        ),
+        updatedAt: now
+      },
+      selectedNodeId: pasted.createdIds[0] ?? null,
+      selectedEdgeId: null,
+      dirty: true
+    }));
+    return pasted.createdIds;
   },
 
   createPortalNode: (sourceCanvasId, sourceNodeId, targetCanvasId) => {

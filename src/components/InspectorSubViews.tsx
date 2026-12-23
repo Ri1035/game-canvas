@@ -251,6 +251,18 @@ const InlineQuickTable: React.FC<InlineQuickTableProps> = ({
         </button>
       </div>
 
+      {block.fileBinding && (
+        <button
+          type="button"
+          onClick={() => onOpenTableModal(nodeId, block.id)}
+          className="w-full px-2 py-1 rounded-md bg-cyan-500/10 hover:bg-cyan-500/20 border border-cyan-500/25 text-[10px] text-cyan-700 dark:text-cyan-300 flex items-center justify-between gap-1.5 text-left transition-colors"
+          title="点击打开宽屏表进行引擎 JSON/CSV 双向差异同步"
+        >
+          <span className="font-mono truncate">引擎绑定：{block.fileBinding.filePath}</span>
+          <span className="shrink-0 opacity-80">点此同步 →</span>
+        </button>
+      )}
+
       {block.columns.length > 0 && (
         <div
           className="rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#161b22] overflow-x-auto max-h-[340px] overflow-y-auto"

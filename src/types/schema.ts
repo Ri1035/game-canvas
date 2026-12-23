@@ -1,7 +1,7 @@
 import type { Node, Edge } from '@xyflow/react';
 
-export const APP_VERSION = 'v2.9';
-export const SCHEMA_VERSION = '2.9';
+export const APP_VERSION = 'v3.0';
+export const SCHEMA_VERSION = '3.0';
 
 export type NodeCategory =
   | 'flow'
@@ -77,6 +77,22 @@ export interface MarkdownBlock {
 }
 
 export type TableColumnType = 'text' | 'number' | 'tag';
+export type EngineJsonShape = 'array_of_objects' | 'key_value_object';
+
+export interface TableFileBinding {
+  /** 项目内相对路径（如 data/skills.json）或已授权的引擎数据表路径 */
+  filePath: string;
+  format: 'json' | 'csv';
+  jsonShape?: EngineJsonShape;
+  lastSyncedAt?: string;
+}
+
+export interface PickedEngineTableFile {
+  bindingPath: string;
+  displayPath: string;
+  format: 'json' | 'csv';
+  content: string;
+}
 
 export interface TableBlock {
   id: string;
@@ -85,6 +101,7 @@ export interface TableBlock {
   columns: string[];
   columnTypes?: TableColumnType[];
   rows: string[][];
+  fileBinding?: TableFileBinding;
 }
 
 export interface ImageBlock {
@@ -175,6 +192,12 @@ export interface CustomNodeTemplate {
 export interface ImportedMarkdownFile {
   fileName: string;
   content: string;
+}
+
+export interface RecentProjectItem {
+  path: string;
+  name: string;
+  openedAtMs: number;
 }
 
 export interface ProjectData {

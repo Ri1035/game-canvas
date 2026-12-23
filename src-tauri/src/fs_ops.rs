@@ -22,13 +22,28 @@ pub const AGENT_BRIDGE_PROCESSED: &str = "processed";
 pub const PROJECT_BACKUP_FILE: &str = "project.json.bak";
 pub const AGENT_BRIDGE_MAX_FILE_BYTES: u64 = 2 * 1024 * 1024;
 pub const AGENT_BRIDGE_SETTLE_MS: u128 = 800;
+pub const MAX_RECENT_PROJECTS: usize = 10;
+pub const MAX_AUTHORIZED_ENGINE_FILES: usize = 64;
 
 static TMP_COUNTER: AtomicU64 = AtomicU64::new(0);
 
-/// 已授权的项目目录白名单：只有经目录选择框选中或上次记忆的目录才允许读写。
+pub fn is_allowed_engine_table_ext(path: &Path) -> bool {
+    matches!(
+        path.extension()
+            .and_then(|s| s.to_str())
+            .map(|s| s.to_ascii_lowercase())
+            .as_deref(),
+        Some("json" | "csv")
+    )
+}
+
+/// 已授权的项目目录与外部引擎数据表白名单：
+/// - 目录仅允许经目录选择框选中或 settings.json 记忆的历史项目目录；
+/// - 外部引擎数据表仅允许经文件对话框选中的 .json / .csv 文件。
 #[derive(Default)]
 pub struct AuthorizedDirs {
     dirs: Mutex<HashSet<PathBuf>>,
+    engine_files: Mutex<HashSet<PathBuf>>,
 }
 
 impl AuthorizedDirs {
@@ -42,6 +57,19 @@ impl AuthorizedDirs {
                 guard.insert(key);
             }
         }
+    }
+
+    pub fn authorize_engine_file(&self, file_path: &Path) -> Result<(), String> {
+        if !is_allowed_engine_table_ext(file_path) {
+            return Err("仅支持绑定 .json 或 .csv 数据表文件".to_string());
+        }
+        if let Some(key) = Self::canonical_key(file_path) {
+            if let Ok(mut guard) = self.engine_files.lock() {
+                guard.insert(key);
+            }
+            return Ok(());
+        }
+        Err(format!("数据表文件不存在或无法访问: {}", file_path.display()))
     }
 
     pub fn ensure(&self, dir_path: &str) -> Result<PathBuf, String> {
@@ -59,10 +87,82 @@ impl AuthorizedDirs {
             Err(format!("未授权的项目目录，请通过「打开/切换目录」重新选择: {dir_path}"))
         }
     }
+
+    /// 解析并校验游戏引擎数据表路径：
+    /// 1. 项目目录内的安全相对路径（如 `data/skills.json`）只要项目目录已授权即可读写（支持新建）；
+    /// 2. 跨目录或绝对路径必须位于经文件对话框授权过的 `engine_files` 白名单中，且仅限 `.json` / `.csv`。
+    pub fn resolve_engine_table_path(
+        &self,
+        project_dir: Option<&str>,
+        binding_path: &str,
+    ) -> Result<PathBuf, String> {
+        let trimmed = binding_path.trim();
+        if trimmed.is_empty() {
+            return Err("数据表路径不能为空".to_string());
+        }
+        let raw_path = Path::new(trimmed);
+        if !is_allowed_engine_table_ext(raw_path) {
+            return Err("仅允许读写 .json 或 .csv 格式的数据表文件".to_string());
+        }
+
+        if let Some(proj_str) = project_dir.filter(|s| !s.trim().is_empty()) {
+            let proj_base = self.ensure(proj_str)?;
+            if !raw_path.is_absolute() {
+                if let Ok(rel_target) = resolve_safe_relative(&proj_base, trimmed) {
+                    return Ok(rel_target);
+                }
+            }
+            let candidate = if raw_path.is_absolute() {
+                raw_path.to_path_buf()
+            } else {
+                proj_base.join(raw_path)
+            };
+            if let Some(canon) = Self::canonical_key(&candidate) {
+                if let Some(canon_proj) = Self::canonical_key(&proj_base) {
+                    if canon.starts_with(&canon_proj) {
+                        return Ok(candidate);
+                    }
+                }
+                let allowed = self
+                    .engine_files
+                    .lock()
+                    .map(|g| g.contains(&canon))
+                    .unwrap_or(false);
+                if allowed {
+                    return Ok(candidate);
+                }
+            }
+            return Err(format!(
+                "外部引擎数据表未授权或不存在，请重新点击「绑定引擎表」选择文件: {trimmed}"
+            ));
+        }
+
+        if raw_path.is_absolute() {
+            if let Some(canon) = Self::canonical_key(raw_path) {
+                let allowed = self
+                    .engine_files
+                    .lock()
+                    .map(|g| g.contains(&canon))
+                    .unwrap_or(false);
+                if allowed {
+                    return Ok(raw_path.to_path_buf());
+                }
+            }
+        }
+        Err("请先绑定项目目录或通过文件选择器授权该数据表文件".to_string())
+    }
 }
 
 fn default_close_to_tray() -> bool {
     true
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct RecentProjectEntry {
+    pub path: String,
+    pub name: String,
+    pub opened_at_ms: u128,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -71,6 +171,10 @@ pub struct AppSettings {
     pub last_project_dir: Option<String>,
     #[serde(default = "default_close_to_tray")]
     pub close_to_tray: bool,
+    #[serde(default)]
+    pub recent_projects: Vec<RecentProjectEntry>,
+    #[serde(default)]
+    pub authorized_engine_files: Vec<String>,
 }
 
 impl Default for AppSettings {
@@ -78,8 +182,19 @@ impl Default for AppSettings {
         Self {
             last_project_dir: None,
             close_to_tray: true,
+            recent_projects: Vec::new(),
+            authorized_engine_files: Vec::new(),
         }
     }
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PickedEngineTableFile {
+    pub binding_path: String,
+    pub display_path: String,
+    pub format: String,
+    pub content: String,
 }
 
 #[derive(Debug, Serialize)]
@@ -343,9 +458,190 @@ pub fn save_settings(app: &AppHandle, settings: &AppSettings) -> Result<(), Stri
 }
 
 pub fn save_last_dir(app: &AppHandle, dir_path: &str) {
+    record_recent_project_with_name(app, dir_path, None);
+}
+
+fn normalize_dir_compare_key(p: &str) -> String {
+    p.trim()
+        .trim_end_matches(['/', '\\'])
+        .replace('\\', "/")
+        .to_ascii_lowercase()
+}
+
+pub fn infer_project_name_from_dir(dir: &Path) -> String {
+    let proj_file = dir.join(PROJECT_FILE);
+    if let Ok(raw) = fs::read_to_string(&proj_file) {
+        if let Ok(val) = serde_json::from_str::<serde_json::Value>(&raw) {
+            if let Some(name) = val.get("name").and_then(|v| v.as_str()) {
+                let trimmed = name.trim();
+                if !trimmed.is_empty() {
+                    return trimmed.to_string();
+                }
+            }
+        }
+    }
+    dir.file_name()
+        .and_then(|s| s.to_str())
+        .filter(|s| !s.trim().is_empty())
+        .unwrap_or("未命名项目")
+        .to_string()
+}
+
+pub fn upsert_recent_project_list(
+    list: &mut Vec<RecentProjectEntry>,
+    dir_path: &str,
+    project_name: &str,
+    opened_at_ms: u128,
+    max_items: usize,
+) {
+    let clean_dir = dir_path.trim().trim_end_matches(['/', '\\']).to_string();
+    if clean_dir.is_empty() {
+        return;
+    }
+    let key = normalize_dir_compare_key(&clean_dir);
+    list.retain(|item| normalize_dir_compare_key(&item.path) != key);
+    list.insert(
+        0,
+        RecentProjectEntry {
+            path: clean_dir,
+            name: if project_name.trim().is_empty() {
+                "未命名项目".to_string()
+            } else {
+                project_name.trim().to_string()
+            },
+            opened_at_ms,
+        },
+    );
+    if list.len() > max_items {
+        list.truncate(max_items);
+    }
+}
+
+pub fn remove_recent_project_from_list(list: &mut Vec<RecentProjectEntry>, dir_path: &str) {
+    let key = normalize_dir_compare_key(dir_path);
+    list.retain(|item| normalize_dir_compare_key(&item.path) != key);
+}
+
+pub fn record_recent_project_with_name(
+    app: &AppHandle,
+    dir_path: &str,
+    explicit_name: Option<&str>,
+) {
     let mut settings = load_settings(app);
     settings.last_project_dir = Some(dir_path.to_string());
+    let resolved_name = explicit_name
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(ToOwned::to_owned)
+        .unwrap_or_else(|| infer_project_name_from_dir(Path::new(dir_path)));
+    upsert_recent_project_list(
+        &mut settings.recent_projects,
+        dir_path,
+        &resolved_name,
+        unix_ms_now(),
+        MAX_RECENT_PROJECTS,
+    );
     let _ = save_settings(app, &settings);
+}
+
+pub fn record_authorized_engine_file(app: &AppHandle, file_path: &Path) {
+    let full = file_path.to_string_lossy().to_string();
+    let key = normalize_dir_compare_key(&full);
+    let mut settings = load_settings(app);
+    settings
+        .authorized_engine_files
+        .retain(|item| normalize_dir_compare_key(item) != key);
+    settings.authorized_engine_files.insert(0, full);
+    if settings.authorized_engine_files.len() > MAX_AUTHORIZED_ENGINE_FILES {
+        settings
+            .authorized_engine_files
+            .truncate(MAX_AUTHORIZED_ENGINE_FILES);
+    }
+    let _ = save_settings(app, &settings);
+}
+
+pub fn format_engine_binding_path(project_dir: Option<&str>, picked_file: &Path) -> String {
+    if let Some(proj_str) = project_dir.filter(|s| !s.trim().is_empty()) {
+        if let (Ok(canon_proj), Ok(canon_file)) = (Path::new(proj_str).canonicalize(), picked_file.canonicalize()) {
+            if let Ok(rel) = canon_file.strip_prefix(&canon_proj) {
+                let slash = rel
+                    .components()
+                    .filter_map(|c| c.as_os_str().to_str())
+                    .collect::<Vec<_>>()
+                    .join("/");
+                if !slash.is_empty() {
+                    return slash;
+                }
+            }
+        }
+    }
+    picked_file.to_string_lossy().to_string()
+}
+
+pub fn write_engine_table_with_backup(target: &Path, content: &str) -> Result<PathBuf, String> {
+    if !is_allowed_engine_table_ext(target) {
+        return Err("仅允许写入 .json 或 .csv 数据表文件".to_string());
+    }
+    if let Ok(previous) = fs::read(target) {
+        if !previous.is_empty() && previous != content.as_bytes() {
+            let bak_name = format!(
+                "{}.bak",
+                target
+                    .file_name()
+                    .and_then(|s| s.to_str())
+                    .unwrap_or("table.json")
+            );
+            if let Some(parent) = target.parent() {
+                let _ = atomic_write_bytes(&parent.join(bak_name), &previous);
+            }
+        }
+    }
+    atomic_write_text(target, content)?;
+    Ok(target.to_path_buf())
+}
+
+pub fn open_directory_in_explorer(base_dir: &Path, sub_dir: Option<&str>) -> Result<String, String> {
+    let target = if let Some(sub) = sub_dir.map(str::trim).filter(|s| !s.is_empty()) {
+        let joined = resolve_safe_relative(base_dir, sub)?;
+        if matches!(
+            sub,
+            EXPORTS_DIR | ASSETS_DIR | SNAPSHOTS_DIR | AGENT_BRIDGE_DIR
+        ) && !joined.exists()
+        {
+            fs::create_dir_all(&joined).map_err(|e| format!("创建目录 {sub} 失败: {e}"))?;
+        }
+        if joined.exists() {
+            joined
+        } else {
+            base_dir.to_path_buf()
+        }
+    } else {
+        base_dir.to_path_buf()
+    };
+
+    #[cfg(target_os = "windows")]
+    {
+        std::process::Command::new("explorer")
+            .arg(&target)
+            .spawn()
+            .map_err(|e| format!("启动资源管理器失败: {e}"))?;
+    }
+    #[cfg(target_os = "macos")]
+    {
+        std::process::Command::new("open")
+            .arg(&target)
+            .spawn()
+            .map_err(|e| format!("打开访达失败: {e}"))?;
+    }
+    #[cfg(all(not(target_os = "windows"), not(target_os = "macos")))]
+    {
+        std::process::Command::new("xdg-open")
+            .arg(&target)
+            .spawn()
+            .map_err(|e| format!("打开文件管理器失败: {e}"))?;
+    }
+
+    Ok(target.to_string_lossy().to_string())
 }
 
 pub fn save_close_to_tray(app: &AppHandle, enabled: bool) -> Result<(), String> {
@@ -751,5 +1047,91 @@ mod tests {
         let explicit_off = r#"{"lastProjectDir":null,"closeToTray":false}"#;
         let parsed_off: AppSettings = serde_json::from_str(explicit_off).unwrap();
         assert!(!parsed_off.close_to_tray);
+        assert!(parsed_off.recent_projects.is_empty());
+        assert!(parsed_off.authorized_engine_files.is_empty());
+    }
+
+    #[test]
+    fn recent_projects_dedup_order_and_limit() {
+        let mut list = Vec::new();
+        for i in 1..=12 {
+            upsert_recent_project_list(
+                &mut list,
+                &format!("C:\\Projects\\Game{i}\\"),
+                &format!("项目 {i}"),
+                i as u128 * 100,
+                MAX_RECENT_PROJECTS,
+            );
+        }
+        assert_eq!(list.len(), MAX_RECENT_PROJECTS);
+        assert_eq!(list[0].path, "C:\\Projects\\Game12");
+        assert_eq!(list[0].name, "项目 12");
+
+        // 大小写或正反斜杠不同的同一目录应去重并置顶
+        upsert_recent_project_list(
+            &mut list,
+            "c:/projects/game5",
+            "项目 5 重命名",
+            9999,
+            MAX_RECENT_PROJECTS,
+        );
+        assert_eq!(list.len(), MAX_RECENT_PROJECTS);
+        assert_eq!(list[0].name, "项目 5 重命名");
+        assert_eq!(
+            list.iter()
+                .filter(|x| normalize_dir_compare_key(&x.path) == "c:/projects/game5")
+                .count(),
+            1
+        );
+
+        remove_recent_project_from_list(&mut list, "C:\\Projects\\Game5");
+        assert_eq!(list.len(), MAX_RECENT_PROJECTS - 1);
+    }
+
+    #[test]
+    fn engine_table_binding_allows_project_relative_and_authorized_external_with_backup() {
+        let proj = temp_test_dir("engine_proj");
+        let ext_dir = temp_test_dir("engine_ext");
+        let auth = AuthorizedDirs::default();
+        auth.authorize(&proj);
+
+        // 1. 拒绝非 .json/.csv 后缀与路径逃逸
+        assert!(auth
+            .resolve_engine_table_path(proj.to_str(), "data/evil.exe")
+            .is_err());
+        assert!(auth
+            .resolve_engine_table_path(proj.to_str(), "../engine_ext/skills.json")
+            .is_err());
+
+        // 2. 项目内部安全相对路径可直接新建写入并自动生成 .bak
+        let rel_target = auth
+            .resolve_engine_table_path(proj.to_str(), "data/skills.json")
+            .unwrap();
+        write_engine_table_with_backup(&rel_target, "[{\"id\":\"slash\",\"dmg\":30}]").unwrap();
+        assert!(!proj.join("data/skills.json.bak").exists());
+        write_engine_table_with_backup(&rel_target, "[{\"id\":\"slash\",\"dmg\":45}]").unwrap();
+        assert_eq!(
+            fs::read_to_string(proj.join("data/skills.json.bak")).unwrap(),
+            "[{\"id\":\"slash\",\"dmg\":30}]"
+        );
+        assert_eq!(
+            format_engine_binding_path(proj.to_str(), &rel_target),
+            "data/skills.json"
+        );
+
+        // 3. 外部引擎目录文件经授权后可跨目录读写
+        let ext_file = ext_dir.join("monsters.json");
+        fs::write(&ext_file, "{\"slime\":10}").unwrap();
+        assert!(auth
+            .resolve_engine_table_path(proj.to_str(), ext_file.to_str().unwrap())
+            .is_err());
+        auth.authorize_engine_file(&ext_file).unwrap();
+        let resolved_ext = auth
+            .resolve_engine_table_path(proj.to_str(), ext_file.to_str().unwrap())
+            .unwrap();
+        assert_eq!(resolved_ext, ext_file);
+
+        let _ = fs::remove_dir_all(&proj);
+        let _ = fs::remove_dir_all(&ext_dir);
     }
 }

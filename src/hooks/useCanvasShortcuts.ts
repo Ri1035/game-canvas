@@ -13,6 +13,9 @@ interface UseCanvasShortcutsOptions {
   onToggleRightSidebar: () => void;
   onUndo: () => void;
   onRedo: () => void;
+  onCopy?: () => void;
+  onDuplicate?: () => void;
+  onSelectAll?: () => void;
 }
 
 export function useCanvasShortcuts({
@@ -27,7 +30,10 @@ export function useCanvasShortcuts({
   onToggleLeftSidebar,
   onToggleRightSidebar,
   onUndo,
-  onRedo
+  onRedo,
+  onCopy,
+  onDuplicate,
+  onSelectAll
 }: UseCanvasShortcutsOptions) {
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -68,6 +74,28 @@ export function useCanvasShortcuts({
         onToggleRightSidebar();
         return;
       }
+      if (!isEditingText && viewMode === 'canvas' && (e.ctrlKey || e.metaKey) && !e.shiftKey) {
+        const key = e.key.toLowerCase();
+        if (key === 'c' && onCopy) {
+          // 若用户在卡片上拖选了纯文字，优先让浏览器复制所选文字
+          const hasDomSelection = Boolean(window.getSelection?.()?.toString().trim());
+          if (!hasDomSelection) {
+            e.preventDefault();
+            onCopy();
+            return;
+          }
+        }
+        if (key === 'd' && onDuplicate) {
+          e.preventDefault();
+          onDuplicate();
+          return;
+        }
+        if (key === 'a' && onSelectAll) {
+          e.preventDefault();
+          onSelectAll();
+          return;
+        }
+      }
       if (!isEditingText && viewMode === 'canvas' && (e.key === 'Delete' || e.key === 'Backspace')) {
         e.preventDefault();
         onDeleteSelected();
@@ -98,10 +126,13 @@ export function useCanvasShortcuts({
   }, [
     editorModalOpen,
     modalOpen,
+    onCopy,
     onDeleteSelected,
+    onDuplicate,
     onEscape,
     onRedo,
     onSave,
+    onSelectAll,
     onToggleLeftSidebar,
     onToggleRightSidebar,
     onToggleSearch,

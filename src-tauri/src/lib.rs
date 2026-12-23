@@ -7,11 +7,15 @@ use ai_proxy::{
 };
 use fs_ops::{
     allow_project_scope, atomic_write_text, complete_agent_bridge_cmd, config_file_path,
-    init_agent_bridge_dir, list_snapshots_in_dir, load_settings, poll_agent_bridge_inbox_dir,
-    resolve_safe_relative, save_close_to_tray, save_last_dir, write_agent_bridge_state_file,
-    write_asset_to_dir, write_exports_to_dir, write_project_with_backup, write_snapshot_to_dir,
-    AgentBridgeCommand, AuthorizedDirs, ExportResult, ImportedMarkdownFile, SaveAssetResult,
-    SnapshotEntry, AI_SETTINGS_FILE, CUSTOM_TEMPLATES_FILE, PROJECT_FILE, SNAPSHOTS_DIR,
+    format_engine_binding_path, infer_project_name_from_dir, init_agent_bridge_dir,
+    list_snapshots_in_dir, load_settings, open_directory_in_explorer,
+    poll_agent_bridge_inbox_dir, record_authorized_engine_file, record_recent_project_with_name,
+    remove_recent_project_from_list, resolve_safe_relative, save_close_to_tray, save_last_dir,
+    save_settings, upsert_recent_project_list, write_agent_bridge_state_file, write_asset_to_dir,
+    write_engine_table_with_backup, write_exports_to_dir, write_project_with_backup,
+    write_snapshot_to_dir, AgentBridgeCommand, AuthorizedDirs, ExportResult, ImportedMarkdownFile,
+    PickedEngineTableFile, RecentProjectEntry, SaveAssetResult, SnapshotEntry, AI_SETTINGS_FILE,
+    CUSTOM_TEMPLATES_FILE, MAX_RECENT_PROJECTS, PROJECT_FILE, SNAPSHOTS_DIR,
 };
 use std::collections::HashMap;
 use std::fs;
@@ -128,8 +132,142 @@ fn write_project(
     let dir = auth.ensure(&dir_path)?;
     let file = write_project_with_backup(&dir, &json_string)?;
     allow_project_scope(&app, &dir)?;
-    save_last_dir(&app, &dir_path);
+    let parsed_name = serde_json::from_str::<serde_json::Value>(&json_string)
+        .ok()
+        .and_then(|v| v.get("name").and_then(|n| n.as_str()).map(ToOwned::to_owned));
+    record_recent_project_with_name(&app, &dir_path, parsed_name.as_deref());
     Ok(file.to_string_lossy().to_string())
+}
+
+#[tauri::command]
+fn get_recent_projects(
+    app: AppHandle,
+    auth: State<'_, AuthorizedDirs>,
+) -> Vec<RecentProjectEntry> {
+    let mut settings = load_settings(&app);
+    if let Some(ref last) = settings.last_project_dir.clone() {
+        let last_path = PathBuf::from(last);
+        if last_path.is_dir() && settings.recent_projects.is_empty() {
+            let name = infer_project_name_from_dir(&last_path);
+            upsert_recent_project_list(
+                &mut settings.recent_projects,
+                last,
+                &name,
+                fs_ops::unix_ms_now(),
+                MAX_RECENT_PROJECTS,
+            );
+            let _ = save_settings(&app, &settings);
+        }
+    }
+
+    let mut valid = Vec::new();
+    for mut item in settings.recent_projects {
+        let p = PathBuf::from(&item.path);
+        if p.is_dir() {
+            auth.authorize(&p);
+            if item.name.trim().is_empty() {
+                item.name = infer_project_name_from_dir(&p);
+            }
+            valid.push(item);
+        }
+    }
+    valid
+}
+
+#[tauri::command]
+fn remove_recent_project(
+    app: AppHandle,
+    auth: State<'_, AuthorizedDirs>,
+    dir_path: String,
+) -> Result<Vec<RecentProjectEntry>, String> {
+    let mut settings = load_settings(&app);
+    remove_recent_project_from_list(&mut settings.recent_projects, &dir_path);
+    save_settings(&app, &settings)?;
+    Ok(get_recent_projects(app, auth))
+}
+
+#[tauri::command]
+fn open_in_explorer(
+    auth: State<'_, AuthorizedDirs>,
+    dir_path: String,
+    sub_dir: Option<String>,
+) -> Result<String, String> {
+    let base = auth.ensure(&dir_path)?;
+    open_directory_in_explorer(&base, sub_dir.as_deref())
+}
+
+#[tauri::command]
+async fn pick_engine_table_file(
+    app: AppHandle,
+    auth: State<'_, AuthorizedDirs>,
+    project_dir: Option<String>,
+) -> Result<Option<PickedEngineTableFile>, String> {
+    let (tx, rx) = std::sync::mpsc::channel();
+    let mut picker = app
+        .dialog()
+        .file()
+        .set_title("选择要绑定同步的游戏数据表 (.json / .csv)")
+        .add_filter("游戏数据表 (JSON / CSV)", &["json", "csv"]);
+    if let Some(ref dir) = project_dir {
+        let p = PathBuf::from(dir);
+        if p.is_dir() {
+            picker = picker.set_directory(p);
+        }
+    }
+    picker.pick_file(move |file| {
+        let _ = tx.send(file.and_then(|f| f.into_path().ok()));
+    });
+
+    let picked = tauri::async_runtime::spawn_blocking(move || rx.recv().ok().flatten())
+        .await
+        .map_err(|e| format!("打开数据表文件选择器失败: {e}"))?;
+
+    let Some(path) = picked else {
+        return Ok(None);
+    };
+    auth.authorize_engine_file(&path)?;
+    record_authorized_engine_file(&app, &path);
+
+    let content =
+        fs::read_to_string(&path).map_err(|e| format!("读取数据表文件失败 ({}): {e}", path.display()))?;
+    let format = path
+        .extension()
+        .and_then(|s| s.to_str())
+        .map(|s| s.to_ascii_lowercase())
+        .filter(|s| s == "csv")
+        .unwrap_or_else(|| "json".to_string());
+    let binding_path = format_engine_binding_path(project_dir.as_deref(), &path);
+    let display_path = path.to_string_lossy().to_string();
+
+    Ok(Some(PickedEngineTableFile {
+        binding_path,
+        display_path,
+        format,
+        content,
+    }))
+}
+
+#[tauri::command]
+fn read_engine_table_file(
+    auth: State<'_, AuthorizedDirs>,
+    project_dir: Option<String>,
+    binding_path: String,
+) -> Result<String, String> {
+    let target = auth.resolve_engine_table_path(project_dir.as_deref(), &binding_path)?;
+    fs::read_to_string(&target)
+        .map_err(|e| format!("读取绑定数据表失败 ({}): {e}", target.display()))
+}
+
+#[tauri::command]
+fn write_engine_table_file(
+    auth: State<'_, AuthorizedDirs>,
+    project_dir: Option<String>,
+    binding_path: String,
+    content: String,
+) -> Result<String, String> {
+    let target = auth.resolve_engine_table_path(project_dir.as_deref(), &binding_path)?;
+    let written = write_engine_table_with_backup(&target, &content)?;
+    Ok(written.to_string_lossy().to_string())
 }
 
 #[tauri::command]
@@ -354,6 +492,25 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
             let settings = load_settings(app.handle());
+            let auth_state = app.state::<AuthorizedDirs>();
+            if let Some(ref last_dir) = settings.last_project_dir {
+                let p = PathBuf::from(last_dir);
+                if p.is_dir() {
+                    auth_state.authorize(&p);
+                }
+            }
+            for item in &settings.recent_projects {
+                let p = PathBuf::from(&item.path);
+                if p.is_dir() {
+                    auth_state.authorize(&p);
+                }
+            }
+            for ef in &settings.authorized_engine_files {
+                let p = PathBuf::from(ef);
+                if p.is_file() {
+                    let _ = auth_state.authorize_engine_file(&p);
+                }
+            }
             let initial_close_to_tray = settings.close_to_tray;
             let state = app.state::<TrayRuntimeState>();
             state
@@ -457,6 +614,9 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             select_project_directory,
             get_last_project_dir,
+            get_recent_projects,
+            remove_recent_project,
+            open_in_explorer,
             read_project,
             write_project,
             save_asset,
@@ -472,6 +632,9 @@ pub fn run() {
             ai_chat_completion_stream,
             cancel_ai_stream,
             pick_markdown_files,
+            pick_engine_table_file,
+            read_engine_table_file,
+            write_engine_table_file,
             load_custom_templates,
             save_custom_templates,
             init_agent_bridge,

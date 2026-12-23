@@ -2,26 +2,33 @@
 
 版本号严格采用两段格式（逢 10 进 1）：`v1.0` → `v1.1` → … → `v1.9` → `v2.0`。
 
-## 未发布（全项目审查与安全加固 · 2026-12-23）
+## v3.0 (2026-12-23)
 
-完整分阶段审查清单与交接记录见 [docs/AUDIT.md](docs/AUDIT.md)（共定位并修复 17 项高/中/低缺陷）。
+### 新增
+- **多项目工作区快切与资源管理器直达**：
+  - [src-tauri/src/fs_ops.rs](src-tauri/src/fs_ops.rs) 与 [src-tauri/src/lib.rs](src-tauri/src/lib.rs)：`AppSettings` 持久化 `recentProjects`（最多 10 项，规范化路径去重、倒序置顶、自动校验目录存在性并登记至 `AuthorizedDirs` 白名单，无缝兼容旧版 `settings.json`）；新增 `get_recent_projects`、`remove_recent_project` 与零 shell 拼接的 `open_in_explorer`（直调系统资源管理器打开项目根目录、`exports/`、`assets/`、`.snapshots/`）。
+  - [src/components/TopToolbar.tsx](src/components/TopToolbar.tsx) 与 [src/hooks/useProjectIO.ts](src/hooks/useProjectIO.ts)：顶栏项目目录胶囊升级为多项目工作区下拉面板，支持查看完整路径、一键打开本地目录或 `exports/`、一键切换最近项目（切前自动落盘当前未保存改动并重置撤销栈与信箱去重态）及清理失效记录。
+- **画布框选多节点对齐编排与跨画布整组复制粘贴**：
+  - 新增 [src/utils/multiSelectUtils.ts](src/utils/multiSelectUtils.ts) 与 [src/components/MultiSelectToolbar.tsx](src/components/MultiSelectToolbar.tsx)：框选或多选 `≥ 2` 项时在画布顶部浮现毛玻璃编排条，支持 **6 向对齐**（左 / 水平居中 / 右 / 顶 / 垂直居中 / 底，自动过滤已选中父分组的子节点防父子双重位移，并无损换算分组内外绝对/相对坐标）、**2 向等距分布**（水平 / 垂直）、一键套入新分组、批量修改 5 态徽章、批量切换红线锁、复制、原地副本与批量删除（严格遵守红线强锁定保护，全部走单步 `Ctrl+Z` 原子撤销）；画布右上新增「平移 (`Shift` 框选) / 框选模式」一键切换开关。
+  - [src/store/useProjectStore.ts](src/store/useProjectStore.ts)、[src/hooks/useCanvasShortcuts.ts](src/hooks/useCanvasShortcuts.ts)、[src/hooks/useCanvasPaste.ts](src/hooks/useCanvasPaste.ts) 与 [src/components/ContextMenu.tsx](src/components/ContextMenu.tsx)：全面支持 `Ctrl+A` 全选、`Ctrl+C` / `Ctrl+V` 节点与整组闭包复制粘贴（含组内成员、自定义具名端口 ID 重映射与内部连线保留，支持同画布阶梯偏移粘贴与跨画布粘贴，并与外部图片 / TSV 表格 / 文本剪贴板零冲突仲裁）及 `Ctrl+D` 原地创建副本。
+- **游戏引擎数据表（JSON / CSV）安全绑定与双向差异同步**：
+  - [src-tauri/src/fs_ops.rs](src-tauri/src/fs_ops.rs) 与 [src-tauri/src/lib.rs](src-tauri/src/lib.rs)：新增 `AuthorizedDirs.engine_files` 白名单（持久化于 `settings.json`），同时支持项目内安全相对路径（`resolve_safe_relative`）与经原生文件选择框授权的跨目录 `.json` / `.csv` 引擎数据表；新增 `pick_engine_table_file`、`read_engine_table_file`、`write_engine_table_file`（写回前自动生成同名 `.bak` 备份）。
+  - [src/utils/tableDataCodec.ts](src/utils/tableDataCodec.ts)：支持 `array_of_objects`（对象数组）与 `key_value_object`（多态键值字典，自动还原无前导零数值、布尔与嵌套 JSON，同时保护文本列前导零字符串）双形态 JSON 与 CSV 无损往返，并新增主键/行号对齐的列、行与字段级差异计算器 `computeTableSyncDiff`。
+  - 新增 [src/components/TableEngineSyncBar.tsx](src/components/TableEngineSyncBar.tsx) 并接入 [src/components/TableModal.tsx](src/components/TableModal.tsx) 与 [src/components/InspectorSubViews.tsx](src/components/InspectorSubViews.tsx)：支持绑定/解绑引擎文件、切换 JSON 形态、「从文件拉取」与「写回引擎文件」前弹出字段级 Diff 预览确认弹窗（拉取支持单步 `Ctrl+Z` 撤回），侧栏表格块同步展示绑定胶囊直达同步。
 
-### 安全与数据防丢失（阶段一）
-- **后端目录白名单鉴权**：[src-tauri/src/fs_ops.rs](src-tauri/src/fs_ops.rs) 与 [src-tauri/src/lib.rs](src-tauri/src/lib.rs) 新增 `AuthorizedDirs`（规范化路径比对），仅允许经目录选择框或上次记忆目录登记过的路径执行 12 个文件读写/导出/快照/信箱命令。
-- **防覆盖保护与自动备份**：[src/adapters/fsAdapter.ts](src/adapters/fsAdapter.ts) 新增 `isUsableProject()`；[src/App.tsx](src/App.tsx) 初始加载与切换目录改为先读取校验通过再绑定，读取异常时不绑定目录保护原文件，未绑定时保存选中已有项目目录经 `<ConfirmDialog />` 二次确认；[src-tauri/src/fs_ops.rs](src-tauri/src/fs_ops.rs) 写入 `project.json` 前自动备份上一版至 `project.json.bak`，并加固 `atomic_write_bytes` 绝不先删原文件。
-- **退出前自动落盘与生产 CSP 收紧**：托盘「完全退出」及非托盘关闭窗口统一经 `app-quit-requested` 通知 [src/hooks/useAutoSave.ts](src/hooks/useAutoSave.ts) 先落盘再退出（后端 4 秒兜底）；[src-tauri/tauri.conf.json](src-tauri/tauri.conf.json) 收紧生产 `script-src` 为 `'self'`。
+### 架构重构与全项目安全加固（17 项审查修复）
+- **核心入口模块化瘦身**：将 [src/App.tsx](src/App.tsx) 从 `2175` 行拆解瘦身至 `~1045` 行（清除全部残留原生 `window.confirm`），独立抽离 [src/hooks/useProjectIO.ts](src/hooks/useProjectIO.ts)、[src/hooks/useCommandPaletteActions.ts](src/hooks/useCommandPaletteActions.ts) 与 [src/components/CanvasQuickPopovers.tsx](src/components/CanvasQuickPopovers.tsx)。
+- **安全与数据防丢失（详见 [docs/AUDIT.md](docs/AUDIT.md) 阶段一）**：新增后端 `AuthorizedDirs` 规范化目录白名单鉴权覆盖全部文件读写/导出/快照/信箱命令；`isUsableProject()` 加载校验防止异常文件被默认项目覆盖；`project.json` 写入前自动保留 `project.json.bak` 且 `atomic_write_bytes` 绝不先删原文件；托盘与窗口退出统一经 `app-quit-requested` 先落盘再退出；收紧生产 CSP `script-src` 为 `'self'`。
+- **Agent 桥接、AI 代理与补丁引擎加固（阶段二）**：[src-tauri/src/ai_proxy.rs](src-tauri/src/ai_proxy.rs) 新增零依赖 `CancelSignal` 与 `race_cancel()`（配合 60 秒帧读超时与 2 MiB 行限）实现毫秒级打断挂起 SSE 连接；[src/services/patchParser.ts](src/services/patchParser.ts) 新增 `sanitizePatch()` 入口体量/坐标清洗与分组框解散保护；目录信箱增加 2 MiB 上限与 800ms 写入稳定窗口并对齐回执协议说明。
+- **导入导出与状态不变量加固（阶段三）**：[src/utils/markdownImporter.ts](src/utils/markdownImporter.ts) 补齐 `Group` 元数据识别与多文件 `IMP-*` 连续编号防覆盖；[src/utils/markdownExporter.ts](src/utils/markdownExporter.ts) 将 Mermaid `subgraph` ID 纳入去重集合；[src/store/useProjectStore.ts](src/store/useProjectStore.ts) 兜底失效 `activeCanvasId`、禁止分组连线与套娃代理；模态弹窗开启时自动屏蔽底层画布快捷键冲突。
 
-### Agent 桥接、AI 代理与补丁引擎（阶段二）
-- **SSE 流式毫秒级强制中断与读超时**：[src-tauri/src/ai_proxy.rs](src-tauri/src/ai_proxy.rs) 新增零依赖 `CancelSignal`（`AtomicBool` + `AtomicWaker`）与 `race_cancel()`，配合 60 秒单帧 `read_timeout` 与 2 MiB 单行上限，点「停止」可立刻中断挂起的网络请求；`ai_list_models` 错误体截断至 400 字符；[src/components/AssistantPanel.tsx](src/components/AssistantPanel.tsx) 修复停止后立刻重发的异步竞态与卸载泄漏。
-- **补丁清洗与分组框安全**：[src/services/patchParser.ts](src/services/patchParser.ts) 新增 `sanitizePatch()` 校验体量、类型与有限坐标；[src/services/canvasAgent.ts](src/services/canvasAgent.ts) 强制入口清洗、删除分组框先解散保子节点、更新分组框仅允许改名、拒绝连线至分组框、落盘维持父先于子并清理被删选中态。
-- **目录信箱防半截文件与协议对齐**：[src-tauri/src/fs_ops.rs](src-tauri/src/fs_ops.rs) 限制信箱单文件 ≤ 2 MiB 并增加 800ms 写入稳定窗口、显式返回归档错误；[src/hooks/useAgentBridge.ts](src/hooks/useAgentBridge.ts) 增加目录切换去重重置与异步取消守卫；[src/services/agentBridge.ts](src/services/agentBridge.ts) 对齐实际回执命名（`*__<同名>.result.json`）与字段（`lintCount`）。
+### 测试与打包
+- 新增 [src/__tests__/fsSafety.test.ts](src/__tests__/fsSafety.test.ts) 与 [src/__tests__/v30MultiSelectAndEngineSync.test.ts](src/__tests__/v30MultiSelectAndEngineSync.test.ts)，扩充 [src/__tests__/canvasAgent.test.ts](src/__tests__/canvasAgent.test.ts)、[src/__tests__/markdownSync.test.ts](src/__tests__/markdownSync.test.ts) 与 [src/__tests__/storeAndTsv.test.ts](src/__tests__/storeAndTsv.test.ts)：Vitest 提升至 **11 文件 / 54 项全通**；Rust `cargo test` 提升至 **19/19 全通**；`cargo clippy --all-targets -- -D warnings` **0 警告**；Vite 6 生产构建 **0 警告**。
+- 本地 Chromium 实机全链路验收通过：多项目工作区下拉面板、框选模式切换、`Ctrl+A` 多选编排条对齐/分布/原地创建副本与单步 `Ctrl+Z` 撤回、`DATA-03` 绑定 `data/skills_v30.json` 写回与改格后拉取弹出字段级 Diff 预览确认均全部通过。
+- 完成 `npm run tauri:build` 正式打包、本机静默卸载旧版重装与原生窗口抓屏核验（主窗口标题 `节点地图-KOKA v3.0`，生产 CSP 渲染正常无白屏），并同步发布 GitHub Release `v3.0`：产出简体中文 Windows NSIS 安装包 **`2.97 MiB`**（`3,113,989` 字节，`节点地图/节点地图-KOKA_v3.0_x64-setup.exe`）与独立主程序 **`9.54 MiB`**（`10,001,920` 字节，`节点地图/节点地图-KOKA_v3.0.exe`）。
 
-### 前端核心状态、导入导出与交互（阶段三）
-- **Markdown 双向同步与多文件无锚点导入修复**：[src/utils/markdownImporter.ts](src/utils/markdownImporter.ts) 元数据正则补入 `Group` 避免元数据泄漏入正文，跨多文件连续分配 `IMP-*` 防止静默覆盖，`applyMarkdownImport` 跳过分组框与代理节点；[src/utils/markdownExporter.ts](src/utils/markdownExporter.ts) 将 Mermaid `subgraph` 分组 ID 并入去重集合防语法冲突。
-- **状态仓库不变量与弹窗快捷键防冲突**：[src/store/useProjectStore.ts](src/store/useProjectStore.ts) 自动兜底失效 `activeCanvasId`、`onNodesChange` 移除分组框前先解散保子节点坐标、`onConnect`/`createPortalNode` 禁止分组连线与套娃代理、`deleteNode` 清理失效 `selectedEdgeId`、`renameCanvas` 过滤空名并支持撤销；[src/hooks/useCanvasShortcuts.ts](src/hooks/useCanvasShortcuts.ts) 与 [src/hooks/useCanvasPaste.ts](src/hooks/useCanvasPaste.ts) 增加模态弹窗屏蔽及 `SELECT` / 嵌套 `contenteditable` 识别。
-
-### 验证基线
-- Vitest 提升至 **10 文件 / 49 项全通**；Rust `cargo test` 提升至 **17/17 全通**（含新增 `authorized_dirs`、`project_write_keeps_previous_backup`、信箱超大/防抖与真实 SSE 挂起中断测试）；`cargo clippy --all-targets -- -D warnings` **0 警告**；Vite 6 生产构建 **0 警告**。
+### 变更
+- 按逢 10 进 1 两段版本号规则升级应用与项目数据版本至 `v3.0`，同步更新 [README.md](README.md)、[docs/PLAN.md](docs/PLAN.md) 与 [docs/AUDIT.md](docs/AUDIT.md)。
 
 ## v2.9 (2026-12-23)
 

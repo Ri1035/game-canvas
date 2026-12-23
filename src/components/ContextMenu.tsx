@@ -1,6 +1,9 @@
 import React, { useEffect, useRef } from 'react';
 import {
+  CheckSquare,
+  ClipboardPaste,
   Copy,
+  CopyPlus,
   Crosshair,
   FolderKanban,
   GitBranch,
@@ -26,9 +29,14 @@ export type ContextMenuTarget =
 interface ContextMenuProps {
   target: ContextMenuTarget;
   isPinned: boolean;
+  canPasteNodes?: boolean;
   onClose: () => void;
   onAddNode: (templateId: string, pos: { x: number; y: number }) => void;
   onAddGroup: (pos: { x: number; y: number }) => void;
+  onPasteNodesAt?: (pos: { x: number; y: number }) => void;
+  onSelectAll?: () => void;
+  onCopyNode?: (nodeId: string) => void;
+  onDuplicateNode?: (nodeId: string) => void;
   onWrapInGroup: (nodeId: string) => void;
   onDetachFromGroup: (nodeId: string) => void;
   onFitGroup: (groupId: string) => void;
@@ -51,9 +59,14 @@ interface ContextMenuProps {
 export const ContextMenu: React.FC<ContextMenuProps> = ({
   target,
   isPinned,
+  canPasteNodes = false,
   onClose,
   onAddNode,
   onAddGroup,
+  onPasteNodesAt,
+  onSelectAll,
+  onCopyNode,
+  onDuplicateNode,
   onWrapInGroup,
   onDetachFromGroup,
   onFitGroup,
@@ -120,6 +133,30 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
             </button>
           ))}
           <div className="my-1 border-t border-slate-200 dark:border-slate-800" />
+          {canPasteNodes && onPasteNodesAt && (
+            <button
+              type="button"
+              onClick={() => {
+                onPasteNodesAt(target.flowPos);
+                onClose();
+              }}
+              className={itemCls}
+            >
+              <ClipboardPaste className="w-3.5 h-3.5 text-emerald-500" /> 在此处粘贴节点 (Ctrl+V)
+            </button>
+          )}
+          {onSelectAll && (
+            <button
+              type="button"
+              onClick={() => {
+                onSelectAll();
+                onClose();
+              }}
+              className={itemCls}
+            >
+              <CheckSquare className="w-3.5 h-3.5 text-indigo-400" /> 全选当前画布 (Ctrl+A)
+            </button>
+          )}
           <button
             type="button"
             onClick={() => {
@@ -188,6 +225,30 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
           >
             <Maximize2 className="w-3.5 h-3.5 text-cyan-400" /> 自适应包络组内节点
           </button>
+          {onCopyNode && (
+            <button
+              type="button"
+              onClick={() => {
+                onCopyNode(target.node.id);
+                onClose();
+              }}
+              className={itemCls}
+            >
+              <Copy className="w-3.5 h-3.5 text-slate-400" /> 复制整组与成员 (Ctrl+C)
+            </button>
+          )}
+          {onDuplicateNode && (
+            <button
+              type="button"
+              onClick={() => {
+                onDuplicateNode(target.node.id);
+                onClose();
+              }}
+              className={itemCls}
+            >
+              <CopyPlus className="w-3.5 h-3.5 text-cyan-400" /> 原地复制整组 (Ctrl+D)
+            </button>
+          )}
           <div className="my-1 border-t border-slate-200 dark:border-slate-800" />
           <button
             type="button"
@@ -227,6 +288,30 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
           >
             <Copy className="w-3.5 h-3.5 text-slate-400" /> 复制引用 @{target.node.data.shortId}
           </button>
+          {onCopyNode && (
+            <button
+              type="button"
+              onClick={() => {
+                onCopyNode(target.node.id);
+                onClose();
+              }}
+              className={itemCls}
+            >
+              <Copy className="w-3.5 h-3.5 text-emerald-400" /> 复制节点 (Ctrl+C)
+            </button>
+          )}
+          {onDuplicateNode && (
+            <button
+              type="button"
+              onClick={() => {
+                onDuplicateNode(target.node.id);
+                onClose();
+              }}
+              className={itemCls}
+            >
+              <CopyPlus className="w-3.5 h-3.5 text-cyan-400" /> 原地创建副本 (Ctrl+D)
+            </button>
+          )}
           {target.node.parentId ? (
             <button
               type="button"

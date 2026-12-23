@@ -2,6 +2,7 @@ import { useEffect, type RefObject } from 'react';
 import { fsAdapter } from '../adapters/fsAdapter';
 import { parseTsvText } from '../components/TableModal';
 import type { ContentBlock, NodeCategory } from '../types/schema';
+import { KOKA_CLIPBOARD_MARKER } from '../utils/multiSelectUtils';
 
 const uid = () => Math.random().toString(36).slice(2, 9);
 
@@ -16,6 +17,7 @@ interface UseCanvasPasteOptions {
     block: ContentBlock,
     position: { x: number; y: number }
   ) => void;
+  onPasteInternalNodes?: () => boolean;
   showToast: (msg: string) => void;
 }
 
@@ -28,6 +30,7 @@ export function useCanvasPaste({
   projectDir,
   screenToFlowPosition,
   addNodeWithBlock,
+  onPasteInternalNodes,
   showToast
 }: UseCanvasPasteOptions): void {
   useEffect(() => {
@@ -93,7 +96,14 @@ export function useCanvasPaste({
       }
 
       const text = e.clipboardData?.getData('text/plain') ?? '';
-      if (!text.trim()) return;
+      // 若剪贴板标记为最近画布 Ctrl+C 复制的节点/分组（或无外部文本但存在内部节点剪贴板），优先粘贴画布节点
+      if ((!text.trim() || text.trim() === KOKA_CLIPBOARD_MARKER) && onPasteInternalNodes) {
+        if (onPasteInternalNodes()) {
+          e.preventDefault();
+          return;
+        }
+      }
+      if (!text.trim() || text.trim() === KOKA_CLIPBOARD_MARKER) return;
       e.preventDefault();
 
       if (text.includes('\t')) {
@@ -130,5 +140,5 @@ export function useCanvasPaste({
 
     window.addEventListener('paste', onPaste);
     return () => window.removeEventListener('paste', onPaste);
-  }, [addNodeWithBlock, canvasRef, enabled, projectDir, screenToFlowPosition, showToast]);
+  }, [addNodeWithBlock, canvasRef, enabled, onPasteInternalNodes, projectDir, screenToFlowPosition, showToast]);
 }
